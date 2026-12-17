@@ -375,7 +375,7 @@ class GroundManager extends Component with HasGameReference<RunnyGame> {
     }
 
     if (_chunkCount > 1 && _chunkCount % 4 == 0) {
-      final kind = _rng.nextBool() ? PowerUpKind.shield : PowerUpKind.magnet;
+      final kind = PowerUpKind.values[_rng.nextInt(PowerUpKind.values.length)];
       game.worldLayer.add(
         PowerUpCollectible(
           kind: kind,

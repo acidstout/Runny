@@ -34,6 +34,11 @@ class GamePalette {
   static const sunsetHorizon = Color(0xFFB83848);
   static const nightSky = Color(0xFF141840);
   static const nightHorizon = Color(0xFF282868);
+  static const winterSky = Color(0xFF5FA8E8);
+  static const winterHorizon = Color(0xFFD6EEFF);
+  static const winterSunsetSky = Color(0xFF9868A8);
+  static const winterSunsetHorizon = Color(0xFFE0C8E8);
+  static const winterNightHorizon = Color(0xFF385088);
 }
 
 enum SkyPhase { day, sunset, night }
@@ -204,12 +209,14 @@ class PixelArtBank {
   late final Sprite bridgeTile;
   late final Sprite shieldItem;
   late final Sprite magnetItem;
+  late final Sprite dashItem;
   late final Sprite spikes;
   late final Sprite groundTile;
   late final Sprite waterTile;
   late final Sprite cloud;
   late final Sprite mountain;
   late final Sprite palm;
+  late final Sprite pine;
 
   Future<void> load([HeroSkin? initialSkin]) async {
     await loadHeroSkin(initialSkin ?? heroSkins.first);
@@ -239,12 +246,14 @@ class PixelArtBank {
     ]);
     shieldItem = await bakePixelSprite(_shieldItem, _powerPalette);
     magnetItem = await bakePixelSprite(_magnetItem, _powerPalette);
+    dashItem = await bakePixelSprite(_dashItem, _powerPalette);
     spikes = await bakePixelSprite(_spikes, _spikesPalette);
     groundTile = await bakePixelSprite(_buildGroundTile(), _groundPalette);
     waterTile = await bakePixelSprite(_buildWaterTile(), _waterPalette);
     cloud = await bakePixelSprite(_cloud, _sceneryPalette);
     mountain = await bakePixelSprite(_mountain, _sceneryPalette);
     palm = await bakePixelSprite(_palm, _sceneryPalette);
+    pine = await bakePixelSprite(_pine, _sceneryPalette);
   }
 
   Future<void> loadHeroSkin(HeroSkin skin) async {
@@ -656,6 +665,7 @@ const _powerPalette = <String, Color>{
   'B': GamePalette.skyDeep,
   'R': GamePalette.accentRed,
   'S': GamePalette.steel,
+  'Y': GamePalette.goldBright,
 };
 
 const _shieldItem = [
@@ -688,6 +698,21 @@ const _magnetItem = [
   '...KKKKKKKK...',
   '..............',
   '..............',
+];
+
+const _dashItem = [
+  '......KK......',
+  '.....KYYK.....',
+  '....KYYYYK....',
+  '...KYWWWWYK...',
+  '.KKYYYYYYYYKK.',
+  'KYYYYWWWWYYYYK',
+  '.KYYYYYYYYYYK.',
+  '..KYYYYYYYYK..',
+  '...KYYRRYYK...',
+  '..KYYRKKRYYK..',
+  '.KYYK....KYYK.',
+  '..KK......KK..',
 ];
 
 const _chargerPalette = <String, Color>{
@@ -812,6 +837,29 @@ const _palm = [
   '........TTB.........',
   '........TTB.........',
   '........TTB.........',
+  '........TTB.........',
+  '........TTB.........',
+  '........TTB.........',
+];
+
+const _pine = [
+  '.........SS.........',
+  '........SSSS........',
+  '.......SSGGSS.......',
+  '......SSGGGESS......',
+  '........GGGG........',
+  '......SSGGGGSS......',
+  '.....SSGGGGGGSS.....',
+  '....SSGGGGGGGESS....',
+  '......GGGGGGEE......',
+  '....SSGGGGGGGGSS....',
+  '...SSGGGGGGGGGGSS...',
+  '..SSGGGGGGGGGGGESS..',
+  '....GGGGGGGGGGEE....',
+  '..SSGGGGGGGGGGGGSS..',
+  '.SSGGGGGGGGGGGGGGSS.',
+  'SSGGGGGGGGGGGGGGGESS',
+  '..EEEEEEEEEEEEEEEE..',
   '........TTB.........',
   '........TTB.........',
   '........TTB.........',

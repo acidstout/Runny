@@ -13,13 +13,24 @@ class _SceneryItem {
   _SceneryItem(this.x, this.y, this.w, this.h);
 }
 
+class _Snowflake {
+  double x;
+  double y;
+  final double speed;
+  final double size;
+
+  _Snowflake(this.x, this.y, this.speed, this.size);
+}
+
 class ParallaxBg extends Component with HasGameReference<RunnyGame> {
   final List<_SceneryItem> _clouds = [];
   final List<_SceneryItem> _mountains = [];
   final List<_SceneryItem> _palms = [];
+  final List<_Snowflake> _snowflakes = [];
   final Paint _skyPaint = pixelPaint(GamePalette.sky);
   final Paint _horizonPaint = pixelPaint(GamePalette.skyDeep);
   final Paint _starPaint = pixelPaint(GamePalette.white);
+  final Paint _snowbankPaint = pixelPaint(GamePalette.mtnCap);
   final Paint _speedLinePaint = pixelPaint(const Color(0x55FFFFFF));
   final Paint _spritePaint = pixelPaint();
   double _speedLineOffset = 0;
@@ -46,6 +57,18 @@ class ParallaxBg extends Component with HasGameReference<RunnyGame> {
     _fillLayer(_clouds, 150.0, 22.0, 72, 24, staggerY: true);
     _fillLayer(_mountains, 128.0, 144.0, 128, 72);
     _fillLayer(_palms, 130.0, 136.0, 40, 80, offsetX: 40);
+    if (_snowflakes.isEmpty) {
+      for (var i = 0; i < 32; i++) {
+        _snowflakes.add(
+          _Snowflake(
+            (i * 53.0) % game.worldWidth,
+            (i * 37.0) % RunnyGame.groundY,
+            18.0 + (i % 4) * 9.0,
+            i % 3 == 0 ? 3.0 : 2.0,
+          ),
+        );
+      }
+    }
   }
 
   void _fillLayer(
@@ -73,6 +96,21 @@ class ParallaxBg extends Component with HasGameReference<RunnyGame> {
     _scrollLayer(_mountains, speed * 0.25 * dt, 128.0);
     _scrollLayer(_palms, speed * 0.55 * dt, 130.0);
     _speedLineOffset = (_speedLineOffset + speed * 2.2 * dt) % 120.0;
+    if (game.winterThemeNotifier.value) {
+      final w = game.worldWidth;
+      for (final f in _snowflakes) {
+        f.y += f.speed * dt;
+        f.x -= (14.0 + speed * 0.08) * dt;
+        if (f.y >= RunnyGame.groundY) {
+          f.y -= RunnyGame.groundY;
+        }
+        if (f.x < -4) {
+          f.x += w + 4;
+        } else if (f.x > w + 4) {
+          f.x %= w;
+        }
+      }
+    }
   }
 
   void _scrollLayer(List<_SceneryItem> items, double dx, double spacing) {
@@ -93,15 +131,22 @@ class ParallaxBg extends Component with HasGameReference<RunnyGame> {
   @override
   void render(Canvas canvas) {
     final phase = game.skyPhase;
-    _skyPaint.color = switch (phase) {
-      SkyPhase.day => GamePalette.sky,
-      SkyPhase.sunset => GamePalette.sunsetSky,
-      SkyPhase.night => GamePalette.nightSky,
+    final winter = game.winterThemeNotifier.value;
+    _skyPaint.color = switch ((phase, winter)) {
+      (SkyPhase.day, true) => GamePalette.winterSky,
+      (SkyPhase.sunset, true) => GamePalette.winterSunsetSky,
+      (SkyPhase.night, true) => GamePalette.nightSky,
+      (SkyPhase.day, false) => GamePalette.sky,
+      (SkyPhase.sunset, false) => GamePalette.sunsetSky,
+      (SkyPhase.night, false) => GamePalette.nightSky,
     };
-    _horizonPaint.color = switch (phase) {
-      SkyPhase.day => GamePalette.skyDeep,
-      SkyPhase.sunset => GamePalette.sunsetHorizon,
-      SkyPhase.night => GamePalette.nightHorizon,
+    _horizonPaint.color = switch ((phase, winter)) {
+      (SkyPhase.day, true) => GamePalette.winterHorizon,
+      (SkyPhase.sunset, true) => GamePalette.winterSunsetHorizon,
+      (SkyPhase.night, true) => GamePalette.winterNightHorizon,
+      (SkyPhase.day, false) => GamePalette.skyDeep,
+      (SkyPhase.sunset, false) => GamePalette.sunsetHorizon,
+      (SkyPhase.night, false) => GamePalette.nightHorizon,
     };
 
     canvas.drawRect(
@@ -112,6 +157,12 @@ class ParallaxBg extends Component with HasGameReference<RunnyGame> {
       Rect.fromLTWH(0, RunnyGame.groundY - 36, game.worldWidth, 36),
       _horizonPaint,
     );
+    if (winter) {
+      canvas.drawRect(
+        Rect.fromLTWH(0, RunnyGame.groundY - 4, game.worldWidth, 4),
+        _snowbankPaint,
+      );
+    }
 
     if (phase == SkyPhase.night) {
       for (final star in _stars) {
@@ -138,13 +189,24 @@ class ParallaxBg extends Component with HasGameReference<RunnyGame> {
         overridePaint: _spritePaint,
       );
     }
+    final treeSprite = winter ? art.pine : art.palm;
     for (final p in _palms) {
-      art.palm.render(
+      treeSprite.render(
         canvas,
         position: Vector2(p.x.roundToDouble(), p.y),
         size: Vector2(p.w, p.h),
         overridePaint: _spritePaint,
       );
+    }
+    if (winter) {
+      for (final f in _snowflakes) {
+        if (f.x < game.worldWidth) {
+          canvas.drawRect(
+            Rect.fromLTWH(f.x.roundToDouble(), f.y.roundToDouble(), f.size, f.size),
+            _starPaint,
+          );
+        }
+      }
     }
     if (game.state == GameState.playing &&
         (game.scrollSpeed > 290 || game.isFever)) {

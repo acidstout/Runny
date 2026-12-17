@@ -44,10 +44,13 @@ class StartOverlay extends StatefulWidget {
 }
 
 class _StartOverlayState extends State<StartOverlay> {
-  bool _showMissions = false;
-  bool _showShop = false;
+  String? _activePanel;
   bool _blinkVisible = true;
   late final Timer _timer;
+
+  void _togglePanel(String id) {
+    setState(() => _activePanel = _activePanel == id ? null : id);
+  }
 
   @override
   void initState() {
@@ -124,22 +127,30 @@ class _StartOverlayState extends State<StartOverlay> {
                         ),
                       ),
                       GestureDetector(
-                        onTap: () => setState(() {
-                          _showMissions = !_showMissions;
-                          if (_showMissions) _showShop = false;
-                        }),
+                        onTap: () => _togglePanel('missions'),
                         child: _Badge(
-                          label: _showMissions ? 'CLOSE' : 'MISSIONS',
+                          label: _activePanel == 'missions' ? 'CLOSE' : 'MISSIONS',
                           color: GamePalette.grassBright,
                         ),
                       ),
                       GestureDetector(
-                        onTap: () => setState(() {
-                          _showShop = !_showShop;
-                          if (_showShop) _showMissions = false;
-                        }),
+                        onTap: () => _togglePanel('upgrades'),
                         child: _Badge(
-                          label: _showShop ? 'CLOSE' : 'SHOP',
+                          label: _activePanel == 'upgrades' ? 'CLOSE' : 'UPGRADES',
+                          color: GamePalette.accentCyan,
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () => _togglePanel('stats'),
+                        child: _Badge(
+                          label: _activePanel == 'stats' ? 'CLOSE' : 'STATS',
+                          color: GamePalette.steel,
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () => _togglePanel('shop'),
+                        child: _Badge(
+                          label: _activePanel == 'shop' ? 'CLOSE' : 'SHOP',
                           color: GamePalette.goldBright,
                         ),
                       ),
@@ -154,17 +165,26 @@ class _StartOverlayState extends State<StartOverlay> {
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: _showMissions
-                    ? _MissionsPanel(
-                        daily: widget.game.daily,
-                        onClose: () => setState(() => _showMissions = false),
-                      )
-                    : _showShop
-                        ? _ShopPanel(
-                            game: widget.game,
-                            onClose: () => setState(() => _showShop = false),
-                          )
-                        : _buildMainMenu(),
+                child: switch (_activePanel) {
+                  'missions' => _MissionsPanel(
+                      daily: widget.game.daily,
+                      onClose: () => setState(() => _activePanel = null),
+                    ),
+                  'upgrades' => _UpgradesPanel(
+                      daily: widget.game.daily,
+                      onClose: () => setState(() => _activePanel = null),
+                    ),
+                  'stats' => _StatsPanel(
+                      daily: widget.game.daily,
+                      bestScore: widget.game.bestScoreNotifier.value,
+                      onClose: () => setState(() => _activePanel = null),
+                    ),
+                  'shop' => _ShopPanel(
+                      game: widget.game,
+                      onClose: () => setState(() => _activePanel = null),
+                    ),
+                  _ => _buildMainMenu(),
+                },
               ),
             ),
           ),
@@ -419,16 +439,45 @@ class _ShopPanel extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 12),
-              GestureDetector(
-                onTap: onClose,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 7),
-                  decoration: BoxDecoration(
-                    color: GamePalette.grassMid,
-                    border: Border.all(color: GamePalette.white, width: 2),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  ValueListenableBuilder<bool>(
+                    valueListenable: game.winterThemeNotifier,
+                    builder: (_, winterOn, _) => GestureDetector(
+                      onTap: () => game.toggleWinterTheme(),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: winterOn ? GamePalette.skyDeep : GamePalette.panelBg,
+                          border: Border.all(
+                            color: winterOn ? GamePalette.accentCyan : GamePalette.white,
+                            width: 2,
+                          ),
+                        ),
+                        child: Text(
+                          winterOn ? 'WINTER THEME: ON' : 'WINTER THEME: OFF',
+                          style: _pixelStyle(
+                            size: 12,
+                            color: winterOn ? GamePalette.white : GamePalette.steel,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                  child: Text('BACK', style: _pixelStyle(size: 13)),
-                ),
+                  const SizedBox(width: 10),
+                  GestureDetector(
+                    onTap: onClose,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: GamePalette.grassMid,
+                        border: Border.all(color: GamePalette.white, width: 2),
+                      ),
+                      child: Text('BACK', style: _pixelStyle(size: 13)),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -498,6 +547,205 @@ class _ShopCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _UpgradesPanel extends StatelessWidget {
+  final DailySystem daily;
+  final VoidCallback onClose;
+
+  const _UpgradesPanel({required this.daily, required this.onClose});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 360,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: GamePalette.panelBg,
+        border: Border.all(color: GamePalette.white, width: 3),
+        boxShadow: const [
+          BoxShadow(color: GamePalette.black, offset: Offset(5, 5)),
+        ],
+      ),
+      child: ValueListenableBuilder<int>(
+        valueListenable: daily.missionVersion,
+        builder: (_, _, _) => ValueListenableBuilder<int>(
+          valueListenable: daily.bankedCoins,
+          builder: (_, bank, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'UPGRADES',
+                style: _pixelStyle(size: 18, color: GamePalette.accentCyan),
+              ),
+              const SizedBox(height: 12),
+              for (final spec in upgradeSpecs) ...[
+                _UpgradeRow(
+                  spec: spec,
+                  level: daily.upgradeLevel(spec.id),
+                  bank: bank,
+                  onBuy: () => daily.buyUpgrade(spec.id),
+                ),
+                const SizedBox(height: 8),
+              ],
+              const SizedBox(height: 6),
+              GestureDetector(
+                onTap: onClose,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: GamePalette.grassMid,
+                    border: Border.all(color: GamePalette.white, width: 2),
+                  ),
+                  child: Text('BACK', style: _pixelStyle(size: 13)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _UpgradeRow extends StatelessWidget {
+  final UpgradeSpec spec;
+  final int level;
+  final int bank;
+  final VoidCallback onBuy;
+
+  const _UpgradeRow({
+    required this.spec,
+    required this.level,
+    required this.bank,
+    required this.onBuy,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isMax = level >= spec.maxLevel;
+    final cost = isMax ? 0 : spec.costs[level];
+    final canBuy = !isMax && bank >= cost;
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(spec.name, style: _pixelStyle(size: 11, color: GamePalette.white)),
+              const SizedBox(height: 2),
+              Text(spec.desc, style: _pixelStyle(size: 9, color: GamePalette.steel)),
+              const SizedBox(height: 3),
+              Row(
+                children: [
+                  for (var i = 0; i < spec.maxLevel; i++)
+                    Container(
+                      width: 14,
+                      height: 6,
+                      margin: const EdgeInsets.only(right: 4),
+                      color: i < level ? GamePalette.accentCyan : GamePalette.steelDark,
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        GestureDetector(
+          onTap: canBuy ? onBuy : null,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: isMax
+                  ? GamePalette.grassMid
+                  : canBuy
+                      ? GamePalette.goldBright
+                      : GamePalette.steelDark,
+              border: Border.all(color: GamePalette.white, width: 2),
+            ),
+            child: Text(
+              isMax ? 'MAX' : '$cost',
+              style: _pixelStyle(
+                size: 11,
+                color: (isMax || !canBuy) ? GamePalette.white : GamePalette.black,
+                shadowOffset: (isMax || !canBuy) ? 2 : 0,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _StatsPanel extends StatelessWidget {
+  final DailySystem daily;
+  final int bestScore;
+  final VoidCallback onClose;
+
+  const _StatsPanel({
+    required this.daily,
+    required this.bestScore,
+    required this.onClose,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 360,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: GamePalette.panelBg,
+        border: Border.all(color: GamePalette.white, width: 3),
+        boxShadow: const [
+          BoxShadow(color: GamePalette.black, offset: Offset(5, 5)),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'LIFETIME STATS',
+            style: _pixelStyle(size: 18, color: GamePalette.goldBright),
+          ),
+          const SizedBox(height: 10),
+          _StatRow(label: 'BEST SCORE', value: '$bestScore', color: GamePalette.accentCyan),
+          const SizedBox(height: 4),
+          _StatRow(label: 'TOTAL RUNS', value: '${daily.totalRuns}', color: GamePalette.white),
+          const SizedBox(height: 4),
+          _StatRow(label: 'TOTAL STOMPS', value: '${daily.totalStomps}', color: GamePalette.grassBright),
+          const SizedBox(height: 4),
+          _StatRow(label: 'TOTAL COINS', value: '${daily.totalCoins}', color: GamePalette.goldBright),
+          const SizedBox(height: 4),
+          _StatRow(label: 'BEST COMBO', value: 'x${daily.bestCombo}', color: GamePalette.accentRed),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            alignment: WrapAlignment.center,
+            children: [
+              for (final m in milestoneSpecs)
+                _Badge(
+                  label: m.label,
+                  color: m.check(daily) ? GamePalette.goldBright : GamePalette.steelDark,
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          GestureDetector(
+            onTap: onClose,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+              decoration: BoxDecoration(
+                color: GamePalette.grassMid,
+                border: Border.all(color: GamePalette.white, width: 2),
+              ),
+              child: Text('BACK', style: _pixelStyle(size: 13)),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -712,12 +960,25 @@ class HudOverlay extends StatelessWidget {
                     ),
                   ],
                 ),
-                ValueListenableBuilder<int>(
-                  valueListenable: game.bestScoreNotifier,
-                  builder: (_, best, _) => Text(
-                    'BEST ${best.toString().padLeft(5, '0')}',
-                    style: _pixelStyle(size: 18, color: GamePalette.accentCyan),
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ValueListenableBuilder<int>(
+                      valueListenable: game.bestScoreNotifier,
+                      builder: (_, best, _) => Text(
+                        'BEST ${best.toString().padLeft(5, '0')}',
+                        style: _pixelStyle(size: 18, color: GamePalette.accentCyan),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    GestureDetector(
+                      onTap: game.pauseGame,
+                      child: const _Badge(
+                        label: 'II',
+                        color: GamePalette.white,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -762,6 +1023,109 @@ class HudOverlay extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class PauseOverlay extends StatelessWidget {
+  final RunnyGame game;
+
+  const PauseOverlay({super.key, required this.game});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: const Color(0x88000000),
+      alignment: Alignment.center,
+      child: Container(
+        width: 280,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: GamePalette.panelBg,
+          border: Border.all(color: GamePalette.white, width: 4),
+          boxShadow: const [
+            BoxShadow(color: GamePalette.black, offset: Offset(6, 6)),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'PAUSED',
+              style: _pixelStyle(size: 24, color: GamePalette.goldBright),
+            ),
+            const SizedBox(height: 16),
+            GestureDetector(
+              onTap: game.resumeGame,
+              child: Container(
+                width: double.infinity,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: GamePalette.grassMid,
+                  border: Border.all(color: GamePalette.white, width: 3),
+                ),
+                child: Text('RESUME', style: _pixelStyle(size: 14)),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: GestureDetector(
+                    onTap: game.startGame,
+                    child: Container(
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      decoration: BoxDecoration(
+                        color: GamePalette.skyDeep,
+                        border: Border.all(color: GamePalette.white, width: 2),
+                      ),
+                      child: Text('RESTART', style: _pixelStyle(size: 12)),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ValueListenableBuilder<bool>(
+                  valueListenable: game.sfxEnabledNotifier,
+                  builder: (_, sfxOn, _) => GestureDetector(
+                    onTap: game.toggleSfx,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: sfxOn ? GamePalette.accentCyan : GamePalette.steelDark,
+                        border: Border.all(color: GamePalette.white, width: 2),
+                      ),
+                      child: Text(
+                        sfxOn ? 'SFX' : 'MUTE',
+                        style: _pixelStyle(
+                          size: 12,
+                          color: sfxOn ? GamePalette.black : GamePalette.white,
+                          shadowOffset: sfxOn ? 0 : 2,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            GestureDetector(
+              onTap: game.returnToMenu,
+              child: Container(
+                width: double.infinity,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                decoration: BoxDecoration(
+                  color: GamePalette.steelDark,
+                  border: Border.all(color: GamePalette.white, width: 2),
+                ),
+                child: Text('MENU', style: _pixelStyle(size: 12)),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -826,6 +1190,13 @@ class GameOverOverlay extends StatelessWidget {
                   value: best.toString().padLeft(5, '0'),
                   color: GamePalette.accentCyan,
                 ),
+                if (game.newMilestones.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  _Badge(
+                    label: 'BADGE: ${game.newMilestones.join(', ')}',
+                    color: GamePalette.goldBright,
+                  ),
+                ],
                 const SizedBox(height: 12),
                 for (final m in game.daily.missions) ...[
                   _MissionRow(mission: m),

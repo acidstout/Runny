@@ -35,6 +35,7 @@ class Player extends PositionComponent
   bool isSlamming = false;
   int airStompChain = 0;
   double magnetTimer = 0;
+  double dashTimer = 0;
   double invulnTimer = 0;
 
   double _coyoteTimer = 0;
@@ -77,6 +78,7 @@ class Player extends PositionComponent
     isSlamming = false;
     airStompChain = 0;
     magnetTimer = 0;
+    dashTimer = 0;
     invulnTimer = 0;
     _coyoteTimer = 0;
     _jumpBuffer = 0;
@@ -147,10 +149,10 @@ class Player extends PositionComponent
   }
 
   void takeHit() {
-    if (invulnTimer > 0) return;
+    if (invulnTimer > 0 || dashTimer > 0) return;
     if (hasShield) {
       hasShield = false;
-      invulnTimer = 0.9;
+      invulnTimer = game.daily.shieldInvulnDuration;
       game.syncPowerUpHud();
       game.playSfx('shield_break.wav');
       game.worldLayer.add(
@@ -262,6 +264,12 @@ class Player extends PositionComponent
         game.syncPowerUpHud();
       }
     }
+    if (dashTimer > 0) {
+      dashTimer = max(0, dashTimer - dt);
+      if (dashTimer == 0) {
+        game.syncPowerUpHud();
+      }
+    }
 
     final prevBottom = y + height;
     velocityY += gravity * dt;
@@ -280,7 +288,7 @@ class Player extends PositionComponent
       return;
     }
 
-    if (game.isFever || isSlamming || velocityY < -420) {
+    if (game.isFever || isSlamming || dashTimer > 0 || velocityY < -420) {
       _trailTimer += dt;
       if (_trailTimer >= 0.035) {
         _trailTimer = 0;

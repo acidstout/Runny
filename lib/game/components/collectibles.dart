@@ -8,7 +8,7 @@ import '../pixel_art.dart';
 import '../runny_game.dart';
 import 'player.dart';
 
-enum PowerUpKind { shield, magnet }
+enum PowerUpKind { shield, magnet, dash }
 
 class CoinCollectible extends PositionComponent
     with HasGameReference<RunnyGame>, CollisionCallbacks {
@@ -130,9 +130,11 @@ class PowerUpCollectible extends PositionComponent
     game.worldLayer.add(
       PixelBurst(
         origin: Vector2(x + width / 2, y + height / 2),
-        colors: kind == PowerUpKind.shield
-            ? const [GamePalette.accentCyan, GamePalette.white]
-            : const [GamePalette.accentRed, GamePalette.white],
+        colors: switch (kind) {
+          PowerUpKind.shield => const [GamePalette.accentCyan, GamePalette.white],
+          PowerUpKind.magnet => const [GamePalette.accentRed, GamePalette.white],
+          PowerUpKind.dash => const [GamePalette.goldBright, GamePalette.accentRed, GamePalette.white],
+        },
         count: 10,
         gravity: 160,
         lifeTime: 0.4,
@@ -143,9 +145,11 @@ class PowerUpCollectible extends PositionComponent
 
   @override
   void render(Canvas canvas) {
-    final sprite = kind == PowerUpKind.shield
-        ? game.art.shieldItem
-        : game.art.magnetItem;
+    final sprite = switch (kind) {
+      PowerUpKind.shield => game.art.shieldItem,
+      PowerUpKind.magnet => game.art.magnetItem,
+      PowerUpKind.dash => game.art.dashItem,
+    };
     sprite.render(canvas, size: size, overridePaint: _paint);
   }
 }

@@ -59,6 +59,7 @@ class SpikeObstacle extends PositionComponent
     super.onCollisionStart(intersectionPoints, other);
     if (other is Player && game.state == GameState.playing) {
       _grazed = true;
+      if (other.dashTimer > 0) return;
       other.takeHit();
     }
   }
@@ -115,7 +116,8 @@ class RobotEnemy extends PositionComponent
       return;
     }
     _grazed = true;
-    final isStomp = other.velocityY > 0 && (other.y + other.height) <= (y + height * 0.72);
+    final isStomp = other.dashTimer > 0 ||
+        (other.velocityY > 0 && (other.y + other.height) <= (y + height * 0.72));
     if (isStomp) {
       _defeated = true;
       other.bounce();
@@ -194,7 +196,8 @@ class DroneEnemy extends PositionComponent
       return;
     }
     _grazed = true;
-    final isStomp = other.velocityY > 0 && (other.y + other.height) <= (y + height * 0.78);
+    final isStomp = other.dashTimer > 0 ||
+        (other.velocityY > 0 && (other.y + other.height) <= (y + height * 0.78));
     if (isStomp) {
       _defeated = true;
       other.bounce();
@@ -270,7 +273,8 @@ class ChargerEnemy extends PositionComponent
       return;
     }
     _grazed = true;
-    final isStomp = other.velocityY > 0 && (other.y + other.height) <= (y + height * 0.78);
+    final isStomp = other.dashTimer > 0 ||
+        (other.velocityY > 0 && (other.y + other.height) <= (y + height * 0.78));
     if (isStomp) {
       _defeated = true;
       other.bounce();

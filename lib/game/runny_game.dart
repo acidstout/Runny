@@ -16,7 +16,7 @@ import 'components/player.dart';
 import 'daily_system.dart';
 import 'pixel_art.dart';
 
-enum GameState { start, playing, gameOver }
+enum GameState { start, playing, paused, gameOver }
 
 class RunnyGame extends FlameGame
     with HasCollisionDetection, TapCallbacks, DragCallbacks, KeyboardEvents {
@@ -27,6 +27,7 @@ class RunnyGame extends FlameGame
   static const String _bestScoreKey = 'runny_best_score';
   static const String _skinIndexKey = 'runny_skin_index';
   static const String _sfxEnabledKey = 'runny_sfx_enabled';
+  static const String _winterThemeKey = 'runny_winter_theme';
 
   double worldWidth = 480;
 
@@ -47,11 +48,14 @@ class RunnyGame extends FlameGame
   final ValueNotifier<String> bannerNotifier = ValueNotifier<String>('');
   final ValueNotifier<String> powerUpLabelNotifier = ValueNotifier<String>('');
   final ValueNotifier<bool> sfxEnabledNotifier = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> winterThemeNotifier = ValueNotifier<bool>(true);
 
   GameState state = GameState.start;
   double scrollSpeed = baseSpeed;
   int stompsThisRun = 0;
   int lastBonusCoins = 0;
+  int maxComboThisRun = 1;
+  List<String> newMilestones = [];
 
   double _distanceScore = 0;
   double _runTime = 0;
@@ -105,7 +109,8 @@ class RunnyGame extends FlameGame
   }
 
   @override
-  Color backgroundColor() => GamePalette.sky;
+  Color backgroundColor() =>
+      winterThemeNotifier.value ? GamePalette.winterSky : GamePalette.sky;
 
   @override
   Future<void> onLoad() async {
@@ -219,6 +224,14 @@ class RunnyGame extends FlameGame
     } catch (_) {}
   }
 
+  Future<void> toggleWinterTheme() async {
+    winterThemeNotifier.value = !winterThemeNotifier.value;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_winterThemeKey, winterThemeNotifier.value);
+    } catch (_) {}
+  }
+
   Future<void> _loadPrefs() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -226,6 +239,7 @@ class RunnyGame extends FlameGame
       final savedSkin = prefs.getInt(_skinIndexKey) ?? 0;
       skinIndexNotifier.value = savedSkin.clamp(0, heroSkins.length - 1);
       sfxEnabledNotifier.value = prefs.getBool(_sfxEnabledKey) ?? true;
+      winterThemeNotifier.value = prefs.getBool(_winterThemeKey) ?? true;
     } catch (_) {}
   }
 
@@ -277,6 +291,8 @@ class RunnyGame extends FlameGame
     scrollSpeed = baseSpeed;
     stompsThisRun = 0;
     lastBonusCoins = 0;
+    maxComboThisRun = 1;
+    newMilestones = [];
     _distanceScore = 0;
     _runTime = 0;
     _hitStopTimer = 0;
@@ -295,9 +311,29 @@ class RunnyGame extends FlameGame
     _shakeTime = 0;
     camera.viewfinder.position = Vector2.zero();
 
+    if (daily.startWithShield) {
+      player.hasShield = true;
+      syncPowerUpHud();
+    }
+
     state = GameState.playing;
     overlays.remove('start');
+    overlays.remove('pause');
     overlays.remove('gameOver');
+    overlays.add('hud');
+  }
+
+  void pauseGame() {
+    if (state != GameState.playing) return;
+    state = GameState.paused;
+    overlays.remove('hud');
+    overlays.add('pause');
+  }
+
+  void resumeGame() {
+    if (state != GameState.paused) return;
+    state = GameState.playing;
+    overlays.remove('pause');
     overlays.add('hud');
   }
 
@@ -314,6 +350,7 @@ class RunnyGame extends FlameGame
     }
     ground.reset();
     player.reset();
+    overlays.remove('pause');
     overlays.remove('gameOver');
     overlays.remove('hud');
     overlays.add('start');
@@ -329,8 +366,11 @@ class RunnyGame extends FlameGame
     _comboTimer = 2.4;
     comboProgressNotifier.value = 1.0;
     final nextCombo = (1 + _comboHits ~/ 4).clamp(1, 4);
+    if (nextCombo > maxComboThisRun) {
+      maxComboThisRun = nextCombo;
+    }
     if (nextCombo == 4 && comboNotifier.value < 4 && !isFever) {
-      _feverTimer = 5.0;
+      _feverTimer = daily.feverDuration;
       feverNotifier.value = true;
       _showBanner('FEVER MODE!');
       playSfx('fever.wav');
@@ -398,13 +438,23 @@ class RunnyGame extends FlameGame
           color: GamePalette.accentCyan,
         ),
       );
-    } else {
-      player.magnetTimer = 6.0;
+    } else if (kind == PowerUpKind.magnet) {
+      player.magnetTimer = daily.magnetDuration;
       worldLayer.add(
         FloatingText(
           text: 'MAGNET!',
           position: Vector2(wx, wy - 8),
           color: GamePalette.accentRed,
+        ),
+      );
+    } else {
+      player.dashTimer = 3.0;
+      _showBanner('ROCKET DASH!');
+      worldLayer.add(
+        FloatingText(
+          text: 'DASH!',
+          position: Vector2(wx, wy - 8),
+          color: GamePalette.goldBright,
         ),
       );
     }
@@ -416,6 +466,7 @@ class RunnyGame extends FlameGame
     final labels = <String>[];
     if (player.hasShield) labels.add('SHIELD');
     if (player.magnetTimer > 0) labels.add('MAGNET');
+    if (player.dashTimer > 0) labels.add('DASH');
     powerUpLabelNotifier.value = labels.join(' + ');
   }
 
@@ -429,12 +480,16 @@ class RunnyGame extends FlameGame
       bestScoreNotifier.value = scoreNotifier.value;
       _saveBestScore(bestScoreNotifier.value);
     }
-    lastBonusCoins = await daily.recordRunStats(
+    final result = await daily.recordRunStats(
       coins: coinsNotifier.value,
       stomps: stompsThisRun,
       score: scoreNotifier.value,
+      maxCombo: maxComboThisRun,
     );
+    lastBonusCoins = result.bonusCoins;
+    newMilestones = result.newMilestones;
     overlays.remove('hud');
+    overlays.remove('pause');
     overlays.add('gameOver');
   }
 
@@ -445,6 +500,8 @@ class RunnyGame extends FlameGame
 
   @override
   void update(double dt) {
+    if (state == GameState.paused) return;
+
     if (_hitStopTimer > 0) {
       _hitStopTimer -= dt;
       return;
@@ -502,7 +559,8 @@ class RunnyGame extends FlameGame
       });
     }
 
-    scrollSpeed = baseSpeed + (maxSpeed - baseSpeed) * (1 - exp(-_runTime / 70.0));
+    final baseRunSpeed = baseSpeed + (maxSpeed - baseSpeed) * (1 - exp(-_runTime / 70.0));
+    scrollSpeed = player.dashTimer > 0 ? baseRunSpeed * 1.45 : baseRunSpeed;
     _distanceScore += (scrollSpeed / baseSpeed) * 12 * dt;
     if (_distanceScore >= 1) {
       final whole = _distanceScore.floor();
@@ -531,6 +589,17 @@ class RunnyGame extends FlameGame
     Set<LogicalKeyboardKey> keysPressed,
   ) {
     if (event is KeyDownEvent) {
+      if (event.logicalKey == LogicalKeyboardKey.escape ||
+          event.logicalKey == LogicalKeyboardKey.keyP) {
+        if (state == GameState.playing) {
+          pauseGame();
+          return KeyEventResult.handled;
+        }
+        if (state == GameState.paused) {
+          resumeGame();
+          return KeyEventResult.handled;
+        }
+      }
       if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
           state == GameState.playing) {
         player.fastFall();

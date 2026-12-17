@@ -30,6 +30,7 @@ class RunnyApp extends StatelessWidget {
           overlayBuilderMap: {
             'start': (_, game) => StartOverlay(game: game),
             'hud': (_, game) => HudOverlay(game: game),
+            'pause': (_, game) => PauseOverlay(game: game),
             'gameOver': (_, game) => GameOverOverlay(game: game),
           },
         ),
