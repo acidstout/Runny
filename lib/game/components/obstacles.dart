@@ -37,31 +37,44 @@ class RepelledHazard extends SpriteComponent {
   double elapsed = 0;
 
   RepelledHazard(Sprite image, PositionComponent source, double worldWidth)
-      : startX = source.x + source.width / 2,
-        startY = source.y + source.height / 2,
-        travelX = max(220.0, worldWidth - source.x + 40),
-        rise = min(106.0, source.y * 0.62),
-        super(sprite: image, anchor: Anchor.center, size: source.size.clone(),
-          position: source.position + source.size / 2);
+    : startX = source.x + source.width / 2,
+      startY = source.y + source.height / 2,
+      travelX = max(220.0, worldWidth - source.x + 40),
+      rise = min(106.0, source.y * 0.62),
+      super(
+        sprite: image,
+        anchor: Anchor.center,
+        size: source.size.clone(),
+        position: source.position + source.size / 2,
+      );
 
   @override
   void update(double dt) {
     elapsed += dt;
     final t = min(1.0, elapsed / 0.85);
-    position.setValues(startX + travelX * t, startY - rise * 4 * t * (1-t) - 25*t);
+    position.setValues(
+      startX + travelX * t,
+      startY - rise * 4 * t * (1 - t) - 25 * t,
+    );
     angle = t * 3 * pi;
-    scale.setAll(1 - 0.92*t);
+    scale.setAll(1 - 0.92 * t);
     if (t >= 1) removeFromParent();
   }
 }
 
+// World components move before the player. Keep their starting positions
+// so a quick swipe cannot skip over an enemy between frames.
+mixin MovingHazard on PositionComponent {
+  Rect? previousBounds;
+}
+
 class SpikeObstacle extends PositionComponent
-    with HasGameReference<RunnyGame>, CollisionCallbacks {
+    with HasGameReference<RunnyGame>, CollisionCallbacks, MovingHazard {
   final Paint _paint = pixelPaint();
   bool _grazed = false;
 
   SpikeObstacle({required Vector2 position})
-      : super(position: position, size: Vector2(32, 24));
+    : super(position: position, size: Vector2(32, 24));
 
   @override
   Future<void> onLoad() async {
@@ -71,6 +84,7 @@ class SpikeObstacle extends PositionComponent
   @override
   void update(double dt) {
     if (game.state != GameState.playing) return;
+    previousBounds = toRect();
     x -= game.scrollSpeed * dt;
     _checkNearMiss(game, x, y, width, _grazed, () => _grazed = true);
     if (x + width < -24) {
@@ -86,31 +100,30 @@ class SpikeObstacle extends PositionComponent
     super.onCollisionStart(intersectionPoints, other);
     if (!isRemoving && other is Player && game.state == GameState.playing) {
       _grazed = true;
-      if (other.dashTimer > 0) return;
-      other.takeHit(this);
+      // Player handles damage against the visible party, not the carriage.
     }
   }
 
   @override
   void render(Canvas canvas) {
-    game.art.spikes.render(
-      canvas,
-      size: size,
-      overridePaint: _paint,
-    );
+    game.art.spikes.render(canvas, size: size, overridePaint: _paint);
   }
 }
 
 class RobotEnemy extends PositionComponent
-    with HasGameReference<RunnyGame>, CollisionCallbacks {
+    with HasGameReference<RunnyGame>, CollisionCallbacks, MovingHazard {
   double _animTimer = 0;
   int _frame = 0;
   bool _defeated = false;
   bool _grazed = false;
   final Paint _paint = pixelPaint();
 
+  final double _restY;
+  double _hopTime = 0;
+
   RobotEnemy({required Vector2 position})
-      : super(position: position, size: Vector2(32, 32));
+    : _restY = position.y,
+      super(position: position, size: Vector2(32, 32));
 
   @override
   Future<void> onLoad() async {
@@ -120,7 +133,11 @@ class RobotEnemy extends PositionComponent
   @override
   void update(double dt) {
     if (game.state != GameState.playing) return;
+    previousBounds = toRect();
     x -= (game.scrollSpeed + 28) * dt;
+    _hopTime += dt;
+    // A four-pixel hop followed by a short rest.
+    y = _restY - 4 * max(0.0, sin(_hopTime * 4.2));
     _checkNearMiss(game, x, y, width, _grazed, () => _grazed = true);
     if (x + width < -32) {
       removeFromParent();
@@ -139,20 +156,25 @@ class RobotEnemy extends PositionComponent
     PositionComponent other,
   ) {
     super.onCollisionStart(intersectionPoints, other);
-    if (isRemoving || _defeated || other is! Player || game.state != GameState.playing) {
+    if (isRemoving ||
+        _defeated ||
+        other is! Player ||
+        game.state != GameState.playing) {
       return;
     }
     _grazed = true;
-    final isStomp = other.dashTimer > 0 ||
-        (other.velocityY > 0 && (other.y + other.height) <= (y + height * 0.72));
-    if (isStomp) {
+    if (other.dashTimer > 0) {
       _defeated = true;
       other.bounce();
       game.defeatRobot(x + width / 2, y);
       game.worldLayer.add(
         PixelBurst(
           origin: Vector2(x + width / 2, y + height / 2),
-          colors: const [GamePalette.white, GamePalette.steel, GamePalette.steelDark],
+          colors: const [
+            GamePalette.white,
+            GamePalette.steel,
+            GamePalette.steelDark,
+          ],
           count: 10,
           gravity: -40,
           lifeTime: 0.42,
@@ -161,8 +183,6 @@ class RobotEnemy extends PositionComponent
         ),
       );
       removeFromParent();
-    } else {
-      other.takeHit(this);
     }
   }
 
@@ -177,7 +197,7 @@ class RobotEnemy extends PositionComponent
 }
 
 class DroneEnemy extends PositionComponent
-    with HasGameReference<RunnyGame>, CollisionCallbacks {
+    with HasGameReference<RunnyGame>, CollisionCallbacks, MovingHazard {
   final double _baseY;
   double _animTimer = 0;
   double _bobTimer = 0;
@@ -187,8 +207,8 @@ class DroneEnemy extends PositionComponent
   final Paint _paint = pixelPaint();
 
   DroneEnemy({required Vector2 position})
-      : _baseY = position.y,
-        super(position: position, size: Vector2(32, 24));
+    : _baseY = position.y,
+      super(position: position, size: Vector2(32, 24));
 
   @override
   Future<void> onLoad() async {
@@ -198,9 +218,10 @@ class DroneEnemy extends PositionComponent
   @override
   void update(double dt) {
     if (game.state != GameState.playing) return;
+    previousBounds = toRect();
     x -= (game.scrollSpeed + 42) * dt;
     _bobTimer += dt * 4.0;
-    y = _baseY + sin(_bobTimer) * 8;
+    y = _baseY + sin(_bobTimer) * 10;
     _checkNearMiss(game, x, y, width, _grazed, () => _grazed = true);
     if (x + width < -32) {
       removeFromParent();
@@ -219,20 +240,25 @@ class DroneEnemy extends PositionComponent
     PositionComponent other,
   ) {
     super.onCollisionStart(intersectionPoints, other);
-    if (isRemoving || _defeated || other is! Player || game.state != GameState.playing) {
+    if (isRemoving ||
+        _defeated ||
+        other is! Player ||
+        game.state != GameState.playing) {
       return;
     }
     _grazed = true;
-    final isStomp = other.dashTimer > 0 ||
-        (other.velocityY > 0 && (other.y + other.height) <= (y + height * 0.78));
-    if (isStomp) {
+    if (other.dashTimer > 0) {
       _defeated = true;
       other.bounce();
       game.defeatRobot(x + width / 2, y, baseBonus: 75);
       game.worldLayer.add(
         PixelBurst(
           origin: Vector2(x + width / 2, y + height / 2),
-          colors: const [GamePalette.white, GamePalette.goldBright, GamePalette.steel],
+          colors: const [
+            GamePalette.white,
+            GamePalette.goldBright,
+            GamePalette.steel,
+          ],
           count: 10,
           gravity: -40,
           lifeTime: 0.42,
@@ -241,8 +267,6 @@ class DroneEnemy extends PositionComponent
         ),
       );
       removeFromParent();
-    } else {
-      other.takeHit(this);
     }
   }
 
@@ -257,7 +281,7 @@ class DroneEnemy extends PositionComponent
 }
 
 class ChargerEnemy extends PositionComponent
-    with HasGameReference<RunnyGame>, CollisionCallbacks {
+    with HasGameReference<RunnyGame>, CollisionCallbacks, MovingHazard {
   double _animTimer = 0;
   int _frame = 0;
   bool _defeated = false;
@@ -265,7 +289,7 @@ class ChargerEnemy extends PositionComponent
   final Paint _paint = pixelPaint();
 
   ChargerEnemy({required Vector2 position})
-      : super(position: position, size: Vector2(32, 22));
+    : super(position: position, size: Vector2(32, 22));
 
   @override
   Future<void> onLoad() async {
@@ -275,6 +299,7 @@ class ChargerEnemy extends PositionComponent
   @override
   void update(double dt) {
     if (game.state != GameState.playing) return;
+    previousBounds = toRect();
     final distToPlayer = x - (game.player.x + game.player.width);
     final extraSpeed = (distToPlayer > 0 && distToPlayer < 210) ? 105.0 : 32.0;
     x -= (game.scrollSpeed + extraSpeed) * dt;
@@ -296,20 +321,25 @@ class ChargerEnemy extends PositionComponent
     PositionComponent other,
   ) {
     super.onCollisionStart(intersectionPoints, other);
-    if (isRemoving || _defeated || other is! Player || game.state != GameState.playing) {
+    if (isRemoving ||
+        _defeated ||
+        other is! Player ||
+        game.state != GameState.playing) {
       return;
     }
     _grazed = true;
-    final isStomp = other.dashTimer > 0 ||
-        (other.velocityY > 0 && (other.y + other.height) <= (y + height * 0.78));
-    if (isStomp) {
+    if (other.dashTimer > 0) {
       _defeated = true;
       other.bounce();
       game.defeatRobot(x + width / 2, y, baseBonus: 80);
       game.worldLayer.add(
         PixelBurst(
           origin: Vector2(x + width / 2, y + height / 2),
-          colors: const [GamePalette.accentRed, GamePalette.goldBright, GamePalette.white],
+          colors: const [
+            GamePalette.accentRed,
+            GamePalette.goldBright,
+            GamePalette.white,
+          ],
           count: 10,
           gravity: -40,
           lifeTime: 0.42,
@@ -318,8 +348,6 @@ class ChargerEnemy extends PositionComponent
         ),
       );
       removeFromParent();
-    } else {
-      other.takeHit(this);
     }
   }
 
@@ -340,7 +368,7 @@ class SpringPad extends PositionComponent
   final Paint _paint = pixelPaint();
 
   SpringPad({required Vector2 position})
-      : super(position: position, size: Vector2(32, 24));
+    : super(position: position, size: Vector2(32, 24));
 
   @override
   Future<void> onLoad() async {
@@ -390,7 +418,7 @@ class FloatingPlatform extends PositionComponent
   final Paint _paint = pixelPaint();
 
   FloatingPlatform({required Vector2 position, double width = 64})
-      : super(position: position, size: Vector2(width, 14));
+    : super(position: position, size: Vector2(width, 14));
 
   @override
   void update(double dt) {
@@ -425,7 +453,7 @@ class CrumblingBridge extends PositionComponent
   double _fallVelocity = 0;
 
   CrumblingBridge({required Vector2 position, double width = 48})
-      : super(position: position, size: Vector2(width, 10));
+    : super(position: position, size: Vector2(width, 10));
 
   void triggerStep() {
     _triggered = true;
@@ -462,7 +490,9 @@ class CrumblingBridge extends PositionComponent
 
   @override
   void render(Canvas canvas) {
-    final shakeX = (_triggered && !fallen) ? (((_dropTimer * 60).floor() % 2 == 0) ? 1.0 : -1.0) : 0.0;
+    final shakeX = (_triggered && !fallen)
+        ? (((_dropTimer * 60).floor() % 2 == 0) ? 1.0 : -1.0)
+        : 0.0;
     final tile = game.art.bridgeTile;
     for (var ox = 0.0; ox < width; ox += 24) {
       final w = min(24.0, width - ox);

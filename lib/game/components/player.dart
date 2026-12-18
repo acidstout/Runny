@@ -118,32 +118,75 @@ class Player extends PositionComponent
     game.playSfx('spring.wav');
   }
 
-  void _defend() {
-    final front = x + RoyalArt.front(horses, guards);
-    final escort = Rect.fromLTRB(
-      x + width,
-      y + 5,
-      x + RoyalArt.front(horses, min(guards, 1)),
-      y + 30,
-    );
-    final upperGuard = Rect.fromLTRB(front - 22, y - 12, front, y + 14);
+  // Check a moving hazard against a stationary target in party coordinates.
+  // Intersect the horizontal and vertical overlap intervals over one frame.
+  bool _crosses(Rect from, Rect to, Rect target) {
+    double enter = 0, leave = 1;
+    bool axis(double v, double delta, double lo, double hi) {
+      if (delta.abs() < 1e-8) return v > lo && v < hi;
+      final a = (lo - v) / delta, b = (hi - v) / delta;
+      enter = max(enter, min(a, b));
+      leave = min(leave, max(a, b));
+      return enter < leave;
+    }
+
+    return axis(
+          from.left,
+          to.left - from.left,
+          target.left - from.width,
+          target.right,
+        ) &&
+        axis(
+          from.top,
+          to.top - from.top,
+          target.top - from.height,
+          target.bottom,
+        );
+  }
+
+  bool _blocked(Rect from, Rect to) {
+    // Only the forward face of each shield intercepts. Once a hazard
+    // passes the shield it can still reach the party from above or below.
+    for (var row = 0; row < guards; row++) {
+      final face = RoyalArt.front(horses, row + 1) - 2;
+      if (from.left < face || to.left > face || to.left >= from.left) continue;
+      final t = (from.left - face) / (from.left - to.left);
+      final top = from.top + (to.top - from.top) * t;
+      if (top < 31 - row * 16 && top + from.height > 2 - row * 16) return true;
+    }
+    return false;
+  }
+
+  void _defend(double oldY) {
+    final princess = horses > 0
+        ? const Rect.fromLTRB(6, -18, 27, 14)
+        : const Rect.fromLTRB(6, 4, 26, 30);
     for (final entity in game.worldLayer.children.toList()) {
-      if (entity is! PositionComponent || entity.isRemoving) continue;
-      if (entity is! SpikeObstacle &&
-          entity is! RobotEnemy &&
-          entity is! ChargerEnemy &&
-          entity is! DroneEnemy)
+      if (entity is! MovingHazard || entity.isRemoving) continue;
+      final bounds = entity.toRect();
+      final start = (entity.previousBounds ?? bounds)
+          .deflate(5)
+          .translate(-x, -oldY);
+      final end = bounds.deflate(5).translate(-x, -y);
+      if (min(start.left, end.left) > RoyalArt.front(horses, guards) ||
+          max(start.right, end.right) < 0)
         continue;
-      final hazard = entity.toRect().deflate(4);
-      if (!escort.overlaps(hazard) &&
-          !(guards == 2 && upperGuard.overlaps(hazard)))
-        continue;
-      if (guards > 0) {
+      if (_blocked(start, end)) {
         _repel(entity);
-      } else {
+        continue;
+      }
+      if (invulnTimer > 0 || dashTimer > 0) continue;
+      var hit = _crosses(start, end, princess);
+      for (int i = 0; !hit && i < horses; i++) {
+        final left = 34.0 + i * 36;
+        hit =
+            _crosses(start, end, Rect.fromLTRB(left + 5, 9, left + 27, 26)) ||
+            _crosses(start, end, Rect.fromLTRB(left + 21, 4, left + 34, 16));
+      }
+      if (hit) {
         entity.removeFromParent();
-        _loseHorse(min(front, entity.x + entity.width / 2));
-        break;
+        _takeHit(bounds.center.dx);
+        if (game.state != GameState.playing) return;
       }
     }
   }
@@ -188,16 +231,7 @@ class Player extends PositionComponent
     );
   }
 
-  void takeHit(PositionComponent source) {
-    if (invulnTimer > 0 || dashTimer > 0) return;
-    if (guards > 0) {
-      _repel(source);
-      return;
-    }
-    if (horses > 0) {
-      _loseHorse(x + width);
-      return;
-    }
+  void _takeHit(double hitX) {
     if (hasShield) {
       hasShield = false;
       invulnTimer = game.daily.shieldInvulnDuration;
@@ -213,6 +247,10 @@ class Player extends PositionComponent
           speed: 140,
         ),
       );
+      return;
+    }
+    if (horses > 0) {
+      _loseHorse(hitX);
       return;
     }
     game.triggerGameOver();
@@ -266,8 +304,8 @@ class Player extends PositionComponent
       }
     }
 
+    final previous = y;
     if (dt > 0) {
-      final previous = y;
       y += (_targetY - y) * (1 - exp(-_response * dt));
       if ((_targetY - y).abs() < 0.05) y = _targetY;
       velocityY = (y - previous) / dt;
@@ -276,7 +314,7 @@ class Player extends PositionComponent
         y >= RunnyGame.groundY - height &&
         game.ground.isGroundAt(x + width / 2);
     if (isGrounded) airStompChain = 0;
-    if (horses > 0 && invulnTimer <= 0 && dashTimer <= 0) _defend();
+    _defend(previous);
 
     if (horses == 0 && (game.isFever || dashTimer > 0)) {
       _trailTimer += dt;
@@ -338,7 +376,7 @@ class Player extends PositionComponent
     );
     canvas.restore();
     if (game.currentSkin.sparkles) {
-      drawStarlight(canvas, (width-side)/2, top, side, _clock);
+      drawStarlight(canvas, (width - side) / 2, top, side, _clock);
     }
     if (hasShield || invulnTimer > 0) {
       final aura = Rect.fromLTRB(
