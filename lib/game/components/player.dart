@@ -23,14 +23,13 @@ class Player extends PositionComponent
     with HasGameReference<RunnyGame>, CollisionCallbacks {
   static const double gravity = 1180;
   static const double jumpVelocity = -410;
-  static const double doubleJumpVelocity = -365;
+  static const double airJumpVelocity = -365;
   static const double bounceVelocity = -355;
   static const double springVelocity = -530;
   static const double slamVelocity = 560;
 
   double velocityY = 0;
   bool isGrounded = true;
-  bool hasDoubleJump = true;
   bool hasShield = false;
   bool isSlamming = false;
   int airStompChain = 0;
@@ -39,7 +38,6 @@ class Player extends PositionComponent
   double invulnTimer = 0;
 
   double _coyoteTimer = 0;
-  double _jumpBuffer = 0;
   double _animTimer = 0;
   int _frame = 0;
   double _scaleX = 1.0;
@@ -73,7 +71,6 @@ class Player extends PositionComponent
     position = Vector2(min(84.0, game.worldWidth * 0.22), RunnyGame.groundY - height);
     velocityY = 0;
     isGrounded = true;
-    hasDoubleJump = true;
     hasShield = false;
     isSlamming = false;
     airStompChain = 0;
@@ -81,7 +78,6 @@ class Player extends PositionComponent
     dashTimer = 0;
     invulnTimer = 0;
     _coyoteTimer = 0;
-    _jumpBuffer = 0;
     _animTimer = 0;
     _frame = 0;
     _scaleX = 1.0;
@@ -96,26 +92,18 @@ class Player extends PositionComponent
       isGrounded = false;
       isSlamming = false;
       _coyoteTimer = 0;
-      _jumpBuffer = 0;
-      hasDoubleJump = true;
       _scaleX = 0.80;
       _scaleY = 1.24;
       _spawnDust();
       game.playSfx('jump.wav');
       return;
     }
-    if (hasDoubleJump) {
-      velocityY = doubleJumpVelocity;
-      hasDoubleJump = false;
-      isSlamming = false;
-      _jumpBuffer = 0;
-      _scaleX = 0.82;
-      _scaleY = 1.22;
-      _spawnDust();
-      game.playSfx('double_jump.wav');
-      return;
-    }
-    _jumpBuffer = 0.1;
+    velocityY = airJumpVelocity;
+    isSlamming = false;
+    _scaleX = 0.82;
+    _scaleY = 1.22;
+    _spawnDust();
+    game.playSfx('double_jump.wav');
   }
 
   void fastFall() {
@@ -131,7 +119,6 @@ class Player extends PositionComponent
     velocityY = bounceVelocity;
     isGrounded = false;
     isSlamming = false;
-    hasDoubleJump = true;
     airStompChain += 1;
     _scaleX = 0.82;
     _scaleY = 1.22;
@@ -141,7 +128,6 @@ class Player extends PositionComponent
     velocityY = springVelocity;
     isGrounded = false;
     isSlamming = false;
-    hasDoubleJump = true;
     _scaleX = 0.74;
     _scaleY = 1.30;
     _spawnDust();
@@ -195,14 +181,10 @@ class Player extends PositionComponent
     }
     if (!isGrounded) {
       isGrounded = true;
-      hasDoubleJump = true;
       airStompChain = 0;
       _scaleX = 1.24;
       _scaleY = 0.78;
       _spawnDust();
-      if (_jumpBuffer > 0) {
-        requestJump();
-      }
     }
   }
 
@@ -256,7 +238,6 @@ class Player extends PositionComponent
     if (game.state != GameState.playing) return;
 
     if (_coyoteTimer > 0) _coyoteTimer -= dt;
-    if (_jumpBuffer > 0) _jumpBuffer -= dt;
     if (invulnTimer > 0) invulnTimer -= dt;
     if (magnetTimer > 0) {
       magnetTimer = max(0, magnetTimer - dt);
@@ -274,6 +255,10 @@ class Player extends PositionComponent
     final prevBottom = y + height;
     velocityY += gravity * dt;
     y += velocityY * dt;
+    if (y < 0) {
+      y = 0;
+      velocityY = 0;
+    }
 
     final supportY = velocityY >= 0 ? _findSupportY(prevBottom) : null;
     if (supportY != null) {
