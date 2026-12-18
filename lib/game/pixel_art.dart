@@ -1,4 +1,5 @@
 import 'dart:ui' as ui;
+import 'dart:math' as math;
 import 'package:flame/components.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -66,6 +67,10 @@ class HeroSkin {
     this.cost = 0,
   });
 
+  // Keep the original save key so existing wardrobe purchases carry over.
+  bool get sparkles => id == 'shadow';
+  List<String> get rows => sparkles ? starlightRows : heroPreviewRows;
+
   Map<String, Color> toPalette() => {
         'K': GamePalette.black,
         'B': body,
@@ -86,6 +91,13 @@ class HeroSkin {
         'T': const Color(0xfff68145),
         'P': const Color(0xfff28085),
         'W': GamePalette.white,
+        if (sparkles) ...{
+          'K': const Color(0xff493579), 'V': const Color(0xff8e498b),
+          'H': const Color(0xffd776af), 'T': const Color(0xffffb1d6),
+          'U': const Color(0xffffdfed), 'G': const Color(0xff67e8ff),
+          'Y': const Color(0xfffff5ad), 'I': const Color(0xffe055bb),
+          'M': const Color(0xff73eadd), 'Q': const Color(0xff8353bf),
+        },
       };
 }
 
@@ -161,12 +173,12 @@ const heroSkins = <HeroSkin>[
   ),
   HeroSkin(
     id: 'shadow',
-    name: 'SHADOW',
-    body: Color(0xFF383C58),
-    highlight: Color(0xFF7078A0),
-    shadow: Color(0xFF181828),
-    accent: Color(0xFFFF3040),
-    shoe: Color(0xFFFFF040),
+    name: 'STARLIGHT',
+    body: Color(0xffbf9aff),
+    highlight: Color(0xfff9dafa),
+    shadow: Color(0xff8561df),
+    accent: Color(0xffff6da9),
+    shoe: Color(0xfffff3b1),
     cost: 3000,
   ),
 ];
@@ -274,9 +286,9 @@ class PixelArtBank {
 
   Future<void> loadHeroSkin(HeroSkin skin) async {
     final palette = skin.toPalette();
-    final idle = await bakePixelSprite(heroPreviewRows, palette);
+    final idle = await bakePixelSprite(skin.rows, palette);
     final stride = await bakePixelSprite([
-      ...heroPreviewRows.take(31),
+      ...skin.rows.take(31),
       '........KKSSK......KSSKK........',
     ], palette);
     heroRun = [idle, stride, idle, stride];
@@ -318,6 +330,56 @@ const heroPreviewRows = [
   '.....KKKKKKKKKKKKKKKKKKKKKKK....',
   '...........KSSK...KSSK..........',
 ];
+
+const starlightRows = [
+  '..................W.............',
+  '.............W...WYW...W........',
+  '............GYG.WYIYW.GYG.......',
+  '.............GWGWYIYWGWG........',
+  '..........W..VGGWWYWWGGV..W.....',
+  '.........WYWVTTUUUUUUTTTVWYW....',
+  '........WYGWUTWTTUUUTTUTTWGW....',
+  '.........VUTUTTUUTTHTTTTUTV.....',
+  '........VUTUTHHTTFFJHTTUTTHV....',
+  '.......VUTTHTHTFFFFFFFHTHTHV....',
+  '......VUTTWHJFFKKKFFFFFKKHHV....',
+  '.....VTTTWYWFFKWWKFFFFFWKFV.....',
+  '....VUTTHFWJFFFWKEFFFFFKEFK.....',
+  '...VUTHTTWHJFFFWEEFFFFFEEFK.....',
+  '..VTTHTTTWYGFFPPFFFFFJFFPK......',
+  '.VUTTHVHTHWGJFFFFFFRRFFFK.......',
+  'VUTTTVTUTHHVVJJFFFFFFJJKK.......',
+  'VUTHVUTTHGVKWWMFJJJMWWK.........',
+  '.VTHVTHWWYKMLWBGWWGBWLMK........',
+  '..VHTTWYWLKLBDBIYIBDBLLK........',
+  '.VUTTHWWKFFKWLBBIBBLWKFFK.......',
+  '.VTTHV.KJFK.KMWWYWWMK.KFJK......',
+  '..VHV..KKK.KLBBMWMBBLK.KKK......',
+  '...V......KLBWWMYMWWBLK.........',
+  '.........KLLWQWGYGWQWLLK........',
+  '........KBBWQBWMWMWBQWBBK.......',
+  '.......KLWBYWBWLWLWBYWBWLK......',
+  '......KMWWWBBWLLYLLWBBWWWMK.....',
+  '.....KMMGMMMWLLYYYLLWMMMGMMK....',
+  '....KWWLLWWMGWWLYLWWGMWWLLWWK...',
+  '.....KKQKKKKQKKWWWKKQKKKKQKK....',
+  '...........KSSK...KSSK..........',
+];
+
+void drawStarlight(Canvas canvas, double x, double y, double side, double time) {
+  final paint = pixelPaint();
+  const points = [(0.01,0.22),(0.96,0.46),(0.14,0.77),(0.85,0.83),(0.53,0.02),(0.50,0.80)];
+  for (var i=0; i<points.length; i++) {
+    final pulse = (1 + math.sin(time*5 + i*2.35)) / 2;
+    final dx=x+side*points[i].$1;
+    final dy=y+side*points[i].$2;
+    final r=side*(.028+.07*pulse);
+    paint.color = (i.isEven ? const Color(0xff96ffff) : const Color(0xfffff3af)).withValues(alpha: .25+.75*pulse);
+    canvas.drawRect(Rect.fromCenter(center: Offset(dx,dy),width:r*2,height:1.2),paint);
+    canvas.drawRect(Rect.fromCenter(center: Offset(dx,dy),width:1.2,height:r*2.4),paint);
+    canvas.drawRect(Rect.fromCenter(center: Offset(dx,dy),width:1.8,height:1.8),paint..color=GamePalette.white);
+  }
+}
 
 const _coinPalette = <String, Color>{
   'K': GamePalette.black,

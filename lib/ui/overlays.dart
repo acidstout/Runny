@@ -346,7 +346,7 @@ class _HeroPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     return CustomPaint(
       size: Size(heroPreviewRows.first.length * pixelSize, heroPreviewRows.length * pixelSize),
-      painter: _HeroPreviewPainter(skin.toPalette(), pixelSize),
+      painter: _HeroPreviewPainter(skin, pixelSize),
     );
   }
 }
@@ -355,13 +355,14 @@ class _HeroPreviewPainter extends CustomPainter {
   final Map<String, Color> palette;
   final double pixelSize;
 
-  _HeroPreviewPainter(this.palette, this.pixelSize);
+  final HeroSkin skin;
+  _HeroPreviewPainter(this.skin, this.pixelSize) : palette = skin.toPalette();
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..isAntiAlias = false;
-    for (var y = 0; y < heroPreviewRows.length; y++) {
-      final row = heroPreviewRows[y];
+    for (var y = 0; y < skin.rows.length; y++) {
+      final row = skin.rows[y];
       for (var x = 0; x < row.length; x++) {
         final color = palette[row[x]];
         if (color != null) {
@@ -373,6 +374,7 @@ class _HeroPreviewPainter extends CustomPainter {
         }
       }
     }
+    if (skin.sparkles) drawStarlight(canvas, 0, 0, size.width, 0);
   }
 
   @override
@@ -1170,7 +1172,7 @@ class PauseOverlay extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             GestureDetector(
-              onTap: game.returnToMenu,
+              onTap: game.bankAndMenu,
               child: Container(
                 width: double.infinity,
                 alignment: Alignment.center,
@@ -1179,7 +1181,7 @@ class PauseOverlay extends StatelessWidget {
                   color: GamePalette.steelDark,
                   border: Border.all(color: GamePalette.white, width: 2),
                 ),
-                child: Text('MENU', style: _pixelStyle(size: 12)),
+                child: Text('BANK & MENU', style: _pixelStyle(size: 12)),
               ),
             ),
           ],

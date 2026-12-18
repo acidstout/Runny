@@ -471,12 +471,27 @@ class RunnyGame extends FlameGame
     powerUpLabelNotifier.value = labels.join(' + ');
   }
 
+  Future<void> bankAndMenu() async {
+    if (state != GameState.paused) return;
+    state = GameState.gameOver;
+    overlays.remove('pause');
+    await _bankRun();
+    returnToMenu();
+  }
+
   Future<void> triggerGameOver() async {
     if (state == GameState.gameOver) return;
     state = GameState.gameOver;
     stopAllSfx();
     _triggerShake(0.24, 5.0);
     playSfx('game_over.wav');
+    await _bankRun();
+    overlays.remove('hud');
+    overlays.remove('pause');
+    overlays.add('gameOver');
+  }
+
+  Future<void> _bankRun() async {
     if (scoreNotifier.value > bestScoreNotifier.value) {
       bestScoreNotifier.value = scoreNotifier.value;
       _saveBestScore(bestScoreNotifier.value);
@@ -489,9 +504,6 @@ class RunnyGame extends FlameGame
     );
     lastBonusCoins = result.bonusCoins;
     newMilestones = result.newMilestones;
-    overlays.remove('hud');
-    overlays.remove('pause');
-    overlays.add('gameOver');
   }
 
   void _triggerShake(double duration, double intensity) {

@@ -127,7 +127,7 @@ class Player extends PositionComponent
       y + 30,
     );
     final upperGuard = Rect.fromLTRB(front - 22, y - 12, front, y + 14);
-    for (final entity in game.worldLayer.children) {
+    for (final entity in game.worldLayer.children.toList()) {
       if (entity is! PositionComponent || entity.isRemoving) continue;
       if (entity is! SpikeObstacle &&
           entity is! RobotEnemy &&
@@ -138,31 +138,47 @@ class Player extends PositionComponent
       if (!escort.overlaps(hazard) &&
           !(guards == 2 && upperGuard.overlaps(hazard)))
         continue;
-      entity.removeFromParent();
-      _loseEscort(min(front, entity.x + entity.width / 2));
-      break;
+      if (guards > 0) {
+        _repel(entity);
+      } else {
+        entity.removeFromParent();
+        _loseHorse(min(front, entity.x + entity.width / 2));
+        break;
+      }
     }
   }
 
-  void _loseEscort(double wx) {
-    final blocked = guards > 0;
-    if (blocked) {
-      guards--;
-    } else {
-      horses--;
-    }
+  void _repel(PositionComponent source) {
+    if (source.isRemoving) return;
+    final image = switch (source) {
+      RobotEnemy() => game.art.robotFrames.first,
+      DroneEnemy() => game.art.droneFrames.first,
+      ChargerEnemy() => game.art.chargerFrames.first,
+      _ => game.art.spikes,
+    };
+    source.removeFromParent();
+    game.worldLayer.add(RepelledHazard(image, source, game.worldWidth));
+    _impact(source.x + source.width / 2, source.y + source.height / 2, true);
+  }
+
+  void _loseHorse(double wx) {
+    horses--;
     invulnTimer = 1.15;
-    game.playSfx('shield_break.wav');
+    _impact(wx, y + 14, false);
+  }
+
+  void _impact(double wx, double wy, bool blocked) {
+    game.playSfx(blocked ? 'stomp.wav' : 'shield_break.wav');
     game.worldLayer.add(
       FloatingText(
         text: blocked ? 'BLOCK!' : 'HORSE RETREATS',
-        position: Vector2(wx, max(12.0, y - 5)),
+        position: Vector2(wx, max(12.0, wy - 19)),
         color: GamePalette.goldBright,
       ),
     );
     game.worldLayer.add(
       PixelBurst(
-        origin: Vector2(wx, y + 14),
+        origin: Vector2(wx, wy),
         colors: const [GamePalette.goldBright, GamePalette.white],
         count: 10,
         gravity: 120,
@@ -172,10 +188,14 @@ class Player extends PositionComponent
     );
   }
 
-  void takeHit() {
+  void takeHit(PositionComponent source) {
     if (invulnTimer > 0 || dashTimer > 0) return;
+    if (guards > 0) {
+      _repel(source);
+      return;
+    }
     if (horses > 0) {
-      _loseEscort(x + width);
+      _loseHorse(x + width);
       return;
     }
     if (hasShield) {
@@ -317,6 +337,9 @@ class Player extends PositionComponent
       overridePaint: _paint,
     );
     canvas.restore();
+    if (game.currentSkin.sparkles) {
+      drawStarlight(canvas, (width-side)/2, top, side, _clock);
+    }
     if (hasShield || invulnTimer > 0) {
       final aura = Rect.fromLTRB(
         (width - side) / 2 - 3,

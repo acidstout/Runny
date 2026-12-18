@@ -28,6 +28,33 @@ void _checkNearMiss(
   }
 }
 
+// A deflected enemy is only a visual effect. It cannot hit the party again.
+class RepelledHazard extends SpriteComponent {
+  final double travelX;
+  final double rise;
+  final double startX;
+  final double startY;
+  double elapsed = 0;
+
+  RepelledHazard(Sprite image, PositionComponent source, double worldWidth)
+      : startX = source.x + source.width / 2,
+        startY = source.y + source.height / 2,
+        travelX = max(220.0, worldWidth - source.x + 40),
+        rise = min(106.0, source.y * 0.62),
+        super(sprite: image, anchor: Anchor.center, size: source.size.clone(),
+          position: source.position + source.size / 2);
+
+  @override
+  void update(double dt) {
+    elapsed += dt;
+    final t = min(1.0, elapsed / 0.85);
+    position.setValues(startX + travelX * t, startY - rise * 4 * t * (1-t) - 25*t);
+    angle = t * 3 * pi;
+    scale.setAll(1 - 0.92*t);
+    if (t >= 1) removeFromParent();
+  }
+}
+
 class SpikeObstacle extends PositionComponent
     with HasGameReference<RunnyGame>, CollisionCallbacks {
   final Paint _paint = pixelPaint();
@@ -57,10 +84,10 @@ class SpikeObstacle extends PositionComponent
     PositionComponent other,
   ) {
     super.onCollisionStart(intersectionPoints, other);
-    if (other is Player && game.state == GameState.playing) {
+    if (!isRemoving && other is Player && game.state == GameState.playing) {
       _grazed = true;
       if (other.dashTimer > 0) return;
-      other.takeHit();
+      other.takeHit(this);
     }
   }
 
@@ -112,7 +139,7 @@ class RobotEnemy extends PositionComponent
     PositionComponent other,
   ) {
     super.onCollisionStart(intersectionPoints, other);
-    if (_defeated || other is! Player || game.state != GameState.playing) {
+    if (isRemoving || _defeated || other is! Player || game.state != GameState.playing) {
       return;
     }
     _grazed = true;
@@ -135,7 +162,7 @@ class RobotEnemy extends PositionComponent
       );
       removeFromParent();
     } else {
-      other.takeHit();
+      other.takeHit(this);
     }
   }
 
@@ -192,7 +219,7 @@ class DroneEnemy extends PositionComponent
     PositionComponent other,
   ) {
     super.onCollisionStart(intersectionPoints, other);
-    if (_defeated || other is! Player || game.state != GameState.playing) {
+    if (isRemoving || _defeated || other is! Player || game.state != GameState.playing) {
       return;
     }
     _grazed = true;
@@ -215,7 +242,7 @@ class DroneEnemy extends PositionComponent
       );
       removeFromParent();
     } else {
-      other.takeHit();
+      other.takeHit(this);
     }
   }
 
@@ -269,7 +296,7 @@ class ChargerEnemy extends PositionComponent
     PositionComponent other,
   ) {
     super.onCollisionStart(intersectionPoints, other);
-    if (_defeated || other is! Player || game.state != GameState.playing) {
+    if (isRemoving || _defeated || other is! Player || game.state != GameState.playing) {
       return;
     }
     _grazed = true;
@@ -292,7 +319,7 @@ class ChargerEnemy extends PositionComponent
       );
       removeFromParent();
     } else {
-      other.takeHit();
+      other.takeHit(this);
     }
   }
 
