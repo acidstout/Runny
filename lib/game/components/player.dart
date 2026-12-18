@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import '../pixel_art.dart';
 import '../runny_game.dart';
 import 'collectibles.dart';
-import 'obstacles.dart';
 
 class _Afterimage {
   final double x;
@@ -21,23 +20,18 @@ class _Afterimage {
 
 class Player extends PositionComponent
     with HasGameReference<RunnyGame>, CollisionCallbacks {
-  static const double gravity = 1180;
-  static const double jumpVelocity = -410;
-  static const double airJumpVelocity = -365;
-  static const double bounceVelocity = -355;
-  static const double springVelocity = -530;
-  static const double slamVelocity = 560;
+  // Exponential tracking reaches 90% of a change in about 105 ms.
+  static const double _response = 22;
+  double _targetY = 0;
 
   double velocityY = 0;
   bool isGrounded = true;
   bool hasShield = false;
-  bool isSlamming = false;
   int airStompChain = 0;
   double magnetTimer = 0;
   double dashTimer = 0;
   double invulnTimer = 0;
 
-  double _coyoteTimer = 0;
   double _animTimer = 0;
   int _frame = 0;
   double _scaleX = 1.0;
@@ -69,15 +63,14 @@ class Player extends PositionComponent
 
   void reset() {
     position = Vector2(min(84.0, game.worldWidth * 0.22), RunnyGame.groundY - height);
+    _targetY = y;
     velocityY = 0;
     isGrounded = true;
     hasShield = false;
-    isSlamming = false;
     airStompChain = 0;
     magnetTimer = 0;
     dashTimer = 0;
     invulnTimer = 0;
-    _coyoteTimer = 0;
     _animTimer = 0;
     _frame = 0;
     _scaleX = 1.0;
@@ -86,50 +79,24 @@ class Player extends PositionComponent
     _afterimages.clear();
   }
 
-  void requestJump() {
-    if (isGrounded || _coyoteTimer > 0) {
-      velocityY = jumpVelocity;
-      isGrounded = false;
-      isSlamming = false;
-      _coyoteTimer = 0;
-      _scaleX = 0.80;
-      _scaleY = 1.24;
-      _spawnDust();
-      game.playSfx('jump.wav');
-      return;
-    }
-    velocityY = airJumpVelocity;
-    isSlamming = false;
-    _scaleX = 0.82;
-    _scaleY = 1.22;
-    _spawnDust();
-    game.playSfx('double_jump.wav');
+  void followHeight(double fraction) {
+    if (game.state != GameState.playing) return;
+    _targetY = (fraction * RunnyGame.worldHeight - height / 2)
+        .clamp(0.0, RunnyGame.groundY - height).toDouble();
   }
 
-  void fastFall() {
-    if (isGrounded || isSlamming) return;
-    isSlamming = true;
-    velocityY = max(velocityY, slamVelocity);
-    _scaleX = 0.76;
-    _scaleY = 1.28;
-    game.playSfx('slam.wav');
+  void nudge(double distance) {
+    followHeight((_targetY + height / 2 + distance) / RunnyGame.worldHeight);
   }
 
+  // Keep the feedback from contacts without moving the finger target.
   void bounce() {
-    velocityY = bounceVelocity;
-    isGrounded = false;
-    isSlamming = false;
-    airStompChain += 1;
-    _scaleX = 0.82;
-    _scaleY = 1.22;
+    airStompChain++;
+    _scaleX = 0.9;
+    _scaleY = 1.1;
   }
 
   void springLaunch() {
-    velocityY = springVelocity;
-    isGrounded = false;
-    isSlamming = false;
-    _scaleX = 0.74;
-    _scaleY = 1.30;
     _spawnDust();
     game.playSfx('spring.wav');
   }
@@ -170,57 +137,6 @@ class Player extends PositionComponent
     );
   }
 
-  void _onLand(double surfaceY) {
-    y = surfaceY - height;
-    velocityY = 0;
-    if (isSlamming) {
-      isSlamming = false;
-      _scaleX = 1.34;
-      _scaleY = 0.70;
-      _spawnDust();
-    }
-    if (!isGrounded) {
-      isGrounded = true;
-      airStompChain = 0;
-      _scaleX = 1.24;
-      _scaleY = 0.78;
-      _spawnDust();
-    }
-  }
-
-  double? _findSupportY(double prevBottom) {
-    final footLeft = x + 8;
-    final footRight = x + width - 8;
-
-    for (final child in game.worldLayer.children) {
-      if (child is FloatingPlatform) {
-        if (footRight >= child.x &&
-            footLeft <= child.x + child.width &&
-            prevBottom <= child.y + 8 &&
-            y + height >= child.y) {
-          return child.y;
-        }
-      } else if (child is CrumblingBridge && !child.fallen) {
-        if (footRight >= child.x &&
-            footLeft <= child.x + child.width &&
-            prevBottom <= child.y + 8 &&
-            y + height >= child.y) {
-          child.triggerStep();
-          return child.y;
-        }
-      }
-    }
-
-    final overGround =
-        game.ground.isGroundAt(footLeft) || game.ground.isGroundAt(footRight);
-    if (overGround &&
-        prevBottom <= RunnyGame.groundY + 10 &&
-        y + height >= RunnyGame.groundY) {
-      return RunnyGame.groundY;
-    }
-    return null;
-  }
-
   @override
   void update(double dt) {
     _scaleX += (1.0 - _scaleX) * min(1.0, 12 * dt);
@@ -237,7 +153,6 @@ class Player extends PositionComponent
     }
     if (game.state != GameState.playing) return;
 
-    if (_coyoteTimer > 0) _coyoteTimer -= dt;
     if (invulnTimer > 0) invulnTimer -= dt;
     if (magnetTimer > 0) {
       magnetTimer = max(0, magnetTimer - dt);
@@ -252,28 +167,17 @@ class Player extends PositionComponent
       }
     }
 
-    final prevBottom = y + height;
-    velocityY += gravity * dt;
-    y += velocityY * dt;
-    if (y < 0) {
-      y = 0;
-      velocityY = 0;
+    if (dt > 0) {
+      final previous = y;
+      y += (_targetY - y) * (1 - exp(-_response * dt));
+      if ((_targetY - y).abs() < 0.05) y = _targetY;
+      velocityY = (y - previous) / dt;
     }
+    isGrounded = y >= RunnyGame.groundY - height &&
+        game.ground.isGroundAt(x + width / 2);
+    if (isGrounded) airStompChain = 0;
 
-    final supportY = velocityY >= 0 ? _findSupportY(prevBottom) : null;
-    if (supportY != null) {
-      _onLand(supportY);
-    } else if (isGrounded) {
-      isGrounded = false;
-      _coyoteTimer = 0.08;
-    }
-
-    if (y > RunnyGame.worldHeight + 16) {
-      game.triggerGameOver();
-      return;
-    }
-
-    if (game.isFever || isSlamming || dashTimer > 0 || velocityY < -420) {
+    if (game.isFever || dashTimer > 0) {
       _trailTimer += dt;
       if (_trailTimer >= 0.035) {
         _trailTimer = 0;
@@ -281,10 +185,12 @@ class Player extends PositionComponent
       }
     }
 
-    final frameTime = isGrounded
-        ? (0.11 * RunnyGame.baseSpeed / game.scrollSpeed).clamp(0.045, 0.11)
-        : 0.05;
-    _advanceAnim(dt, frameTime);
+    if (isGrounded) {
+      _advanceAnim(dt, (0.11 * RunnyGame.baseSpeed / game.scrollSpeed).clamp(0.045, 0.11));
+    } else {
+      // Hold the upright pose instead of looping a somersault.
+      _frame = 0;
+    }
   }
 
   void _advanceAnim(double dt, double frameTime) {

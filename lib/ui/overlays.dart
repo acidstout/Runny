@@ -834,6 +834,41 @@ class _MissionRow extends StatelessWidget {
   }
 }
 
+class _FlightControl extends StatefulWidget {
+  final RunnyGame game;
+  const _FlightControl({required this.game});
+
+  @override
+  State<_FlightControl> createState() => _FlightControlState();
+}
+
+class _FlightControlState extends State<_FlightControl> {
+  int? _pointer;
+
+  void _follow(PointerEvent event) {
+    final h = context.size?.height ?? 0;
+    if (_pointer == event.pointer && h > 0) {
+      widget.game.player.followHeight(event.localPosition.dy / h);
+    }
+  }
+
+  void _release(PointerEvent event) {
+    if (_pointer == event.pointer) _pointer = null;
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    behavior: HitTestBehavior.opaque,
+    onPointerDown: (event) {
+      _pointer ??= event.pointer;
+      _follow(event);
+    },
+    onPointerMove: _follow,
+    onPointerUp: _release,
+    onPointerCancel: _release,
+  );
+}
+
 class HudOverlay extends StatelessWidget {
   final RunnyGame game;
 
@@ -841,6 +876,29 @@ class HudOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _FlightControl(game: game),
+        IgnorePointer(child: _indicators()),
+        SafeArea(
+          child: Align(
+            alignment: Alignment.topRight,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: game.pauseGame,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: _Badge(label: 'II', color: GamePalette.white),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _indicators() {
     return SafeArea(
       child: Stack(
         children: [
@@ -971,12 +1029,12 @@ class HudOverlay extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    GestureDetector(
-                      onTap: game.pauseGame,
-                      child: const _Badge(
-                        label: 'II',
-                        color: GamePalette.white,
-                      ),
+                    const Visibility(
+                      visible: false,
+                      maintainSize: true,
+                      maintainAnimation: true,
+                      maintainState: true,
+                      child: _Badge(label: 'II', color: GamePalette.white),
                     ),
                   ],
                 ),

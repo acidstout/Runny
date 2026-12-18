@@ -19,7 +19,7 @@ import 'pixel_art.dart';
 enum GameState { start, playing, paused, gameOver }
 
 class RunnyGame extends FlameGame
-    with HasCollisionDetection, TapCallbacks, DragCallbacks, KeyboardEvents {
+    with HasCollisionDetection, KeyboardEvents {
   static const double worldHeight = 270;
   static const double groundY = 216;
   static const double baseSpeed = 190;
@@ -317,6 +317,7 @@ class RunnyGame extends FlameGame
     }
 
     state = GameState.playing;
+    player.followHeight(0.5);
     overlays.remove('start');
     overlays.remove('pause');
     overlays.remove('gameOver');
@@ -570,20 +571,6 @@ class RunnyGame extends FlameGame
   }
 
   @override
-  void onTapDown(TapDownEvent event) {
-    if (state == GameState.playing) {
-      player.requestJump();
-    }
-  }
-
-  @override
-  void onDragUpdate(DragUpdateEvent event) {
-    if (state == GameState.playing && event.localDelta.y > 5) {
-      player.fastFall();
-    }
-  }
-
-  @override
   KeyEventResult onKeyEvent(
     KeyEvent event,
     Set<LogicalKeyboardKey> keysPressed,
@@ -602,7 +589,7 @@ class RunnyGame extends FlameGame
       }
       if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
           state == GameState.playing) {
-        player.fastFall();
+        player.nudge(24);
         return KeyEventResult.handled;
       }
       if (event.logicalKey == LogicalKeyboardKey.space ||
@@ -610,7 +597,7 @@ class RunnyGame extends FlameGame
         if (state == GameState.start || state == GameState.gameOver) {
           startGame();
         } else if (state == GameState.playing) {
-          player.requestJump();
+          player.nudge(-24);
         }
         return KeyEventResult.handled;
       }
