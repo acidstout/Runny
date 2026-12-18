@@ -209,9 +209,9 @@ class _StartOverlayState extends State<StartOverlay> {
           child: Column(
             children: [
               Text(
-                'RUNNY',
+                'ROYAL FLIGHT',
                 style: _pixelStyle(
-                  size: 48,
+                  size: 34,
                   color: GamePalette.goldBright,
                   shadow: GamePalette.accentRed,
                   shadowOffset: 4,
@@ -219,7 +219,7 @@ class _StartOverlayState extends State<StartOverlay> {
               ),
               const SizedBox(height: 4),
               Text(
-                'DASH. STOMP. SURVIVE.',
+                'SLIDE TO FLY  •  LIFT TO HOVER',
                 style: _pixelStyle(size: 12, color: GamePalette.accentCyan),
               ),
             ],
@@ -340,12 +340,12 @@ class _HeroPreview extends StatelessWidget {
   final HeroSkin skin;
   final double pixelSize;
 
-  const _HeroPreview({required this.skin, this.pixelSize = 2.0});
+  const _HeroPreview({required this.skin, this.pixelSize = 1.0});
 
   @override
   Widget build(BuildContext context) {
     return CustomPaint(
-      size: Size(16 * pixelSize, 16 * pixelSize),
+      size: Size(heroPreviewRows.first.length * pixelSize, heroPreviewRows.length * pixelSize),
       painter: _HeroPreviewPainter(skin.toPalette(), pixelSize),
     );
   }
@@ -376,7 +376,7 @@ class _HeroPreviewPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_HeroPreviewPainter oldDelegate) => false;
+  bool shouldRepaint(_HeroPreviewPainter oldDelegate) => oldDelegate.palette != palette;
 }
 
 class _ShopPanel extends StatelessWidget {
@@ -408,7 +408,7 @@ class _ShopPanel extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'SKIN SHOP',
+                    'ROYAL WARDROBE',
                     style: _pixelStyle(size: 16, color: GamePalette.goldBright),
                   ),
                   Text(
@@ -534,7 +534,7 @@ class _ShopCard extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _HeroPreview(skin: skin, pixelSize: 2.0),
+            _HeroPreview(skin: skin),
             const SizedBox(height: 6),
             Text(
               skin.name,
@@ -578,7 +578,7 @@ class _UpgradesPanel extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'UPGRADES',
+                'UPGRADES   •   $bank COINS',
                 style: _pixelStyle(size: 18, color: GamePalette.accentCyan),
               ),
               const SizedBox(height: 12),
@@ -635,9 +635,9 @@ class _UpgradeRow extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(spec.name, style: _pixelStyle(size: 11, color: GamePalette.white)),
+              Text(spec.id == 'court' ? courtNames[level] : spec.name, style: _pixelStyle(size: 11, color: GamePalette.white)),
               const SizedBox(height: 2),
-              Text(spec.desc, style: _pixelStyle(size: 9, color: GamePalette.steel)),
+              Text(spec.id == 'court' ? courtHints[level] : spec.desc, style: _pixelStyle(size: 9, color: GamePalette.steel)),
               const SizedBox(height: 3),
               Row(
                 children: [

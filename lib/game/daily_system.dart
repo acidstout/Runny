@@ -21,7 +21,11 @@ class UpgradeSpec {
   int get maxLevel => costs.length;
 }
 
+const courtNames = ['HORSE & CARRIAGE', 'SECOND HORSE', 'ROYAL GUARD', 'SECOND GUARD', 'FULL ROYAL ESCORT'];
+const courtHints = ['COLLECT COINS WITH YOUR HORSE', 'EXTEND YOUR REACH', 'BLOCK A HAZARD EACH RUN', 'BLOCK ONE MORE HAZARD', 'RESTORED EVERY RUN'];
+
 const List<UpgradeSpec> upgradeSpecs = [
+  UpgradeSpec(id: 'court', name: 'ROYAL ESCORT', desc: 'RESTORED EVERY RUN', costs: [5, 12, 18, 25]),
   UpgradeSpec(
     id: 'magnet',
     name: 'MAGNET BOOST',

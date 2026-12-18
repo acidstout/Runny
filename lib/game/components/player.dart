@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import '../pixel_art.dart';
 import '../runny_game.dart';
 import 'collectibles.dart';
+import 'obstacles.dart';
+import '../royal.dart';
 
 class _Afterimage {
   final double x;
@@ -23,6 +25,16 @@ class Player extends PositionComponent
   // Exponential tracking reaches 90% of a change in about 105 ms.
   static const double _response = 22;
   double _targetY = 0;
+
+  int horses = 0;
+  int guards = 0;
+  double _clock = 0;
+
+  void restoreEscort() {
+    final level = game.daily.upgradeLevel('court');
+    horses = min(level, 2);
+    guards = max(0, level - 2);
+  }
 
   double velocityY = 0;
   bool isGrounded = true;
@@ -62,7 +74,11 @@ class Player extends PositionComponent
   }
 
   void reset() {
-    position = Vector2(min(84.0, game.worldWidth * 0.22), RunnyGame.groundY - height);
+    position = Vector2(
+      min(84.0, game.worldWidth * 0.22),
+      RunnyGame.groundY - height,
+    );
+    restoreEscort();
     _targetY = y;
     velocityY = 0;
     isGrounded = true;
@@ -82,7 +98,8 @@ class Player extends PositionComponent
   void followHeight(double fraction) {
     if (game.state != GameState.playing) return;
     _targetY = (fraction * RunnyGame.worldHeight - height / 2)
-        .clamp(0.0, RunnyGame.groundY - height).toDouble();
+        .clamp(horses > 0 ? 26.0 : 0.0, RunnyGame.groundY - height)
+        .toDouble();
   }
 
   void nudge(double distance) {
@@ -101,8 +118,66 @@ class Player extends PositionComponent
     game.playSfx('spring.wav');
   }
 
+  void _defend() {
+    final front = x + RoyalArt.front(horses, guards);
+    final escort = Rect.fromLTRB(
+      x + width,
+      y + 5,
+      x + RoyalArt.front(horses, min(guards, 1)),
+      y + 30,
+    );
+    final upperGuard = Rect.fromLTRB(front - 22, y - 12, front, y + 14);
+    for (final entity in game.worldLayer.children) {
+      if (entity is! PositionComponent || entity.isRemoving) continue;
+      if (entity is! SpikeObstacle &&
+          entity is! RobotEnemy &&
+          entity is! ChargerEnemy &&
+          entity is! DroneEnemy)
+        continue;
+      final hazard = entity.toRect().deflate(4);
+      if (!escort.overlaps(hazard) &&
+          !(guards == 2 && upperGuard.overlaps(hazard)))
+        continue;
+      entity.removeFromParent();
+      _loseEscort(min(front, entity.x + entity.width / 2));
+      break;
+    }
+  }
+
+  void _loseEscort(double wx) {
+    final blocked = guards > 0;
+    if (blocked) {
+      guards--;
+    } else {
+      horses--;
+    }
+    invulnTimer = 1.15;
+    game.playSfx('shield_break.wav');
+    game.worldLayer.add(
+      FloatingText(
+        text: blocked ? 'BLOCK!' : 'HORSE RETREATS',
+        position: Vector2(wx, max(12.0, y - 5)),
+        color: GamePalette.goldBright,
+      ),
+    );
+    game.worldLayer.add(
+      PixelBurst(
+        origin: Vector2(wx, y + 14),
+        colors: const [GamePalette.goldBright, GamePalette.white],
+        count: 10,
+        gravity: 120,
+        lifeTime: 0.4,
+        speed: 110,
+      ),
+    );
+  }
+
   void takeHit() {
     if (invulnTimer > 0 || dashTimer > 0) return;
+    if (horses > 0) {
+      _loseEscort(x + width);
+      return;
+    }
     if (hasShield) {
       hasShield = false;
       invulnTimer = game.daily.shieldInvulnDuration;
@@ -147,7 +222,11 @@ class Player extends PositionComponent
     }
     _afterimages.removeWhere((img) => img.life <= 0);
 
+    if (game.state == GameState.start || game.state == GameState.playing) {
+      _clock += dt;
+    }
     if (game.state == GameState.start) {
+      restoreEscort();
       _advanceAnim(dt, 0.11);
       return;
     }
@@ -173,11 +252,13 @@ class Player extends PositionComponent
       if ((_targetY - y).abs() < 0.05) y = _targetY;
       velocityY = (y - previous) / dt;
     }
-    isGrounded = y >= RunnyGame.groundY - height &&
+    isGrounded =
+        y >= RunnyGame.groundY - height &&
         game.ground.isGroundAt(x + width / 2);
     if (isGrounded) airStompChain = 0;
+    if (horses > 0 && invulnTimer <= 0 && dashTimer <= 0) _defend();
 
-    if (game.isFever || dashTimer > 0) {
+    if (horses == 0 && (game.isFever || dashTimer > 0)) {
       _trailTimer += dt;
       if (_trailTimer >= 0.035) {
         _trailTimer = 0;
@@ -186,7 +267,10 @@ class Player extends PositionComponent
     }
 
     if (isGrounded) {
-      _advanceAnim(dt, (0.11 * RunnyGame.baseSpeed / game.scrollSpeed).clamp(0.045, 0.11));
+      _advanceAnim(
+        dt,
+        (0.11 * RunnyGame.baseSpeed / game.scrollSpeed).clamp(0.045, 0.11),
+      );
     } else {
       // Hold the upright pose instead of looping a somersault.
       _frame = 0;
@@ -213,26 +297,38 @@ class Player extends PositionComponent
       );
     }
 
-    if (invulnTimer > 0 && ((invulnTimer * 18).floor() % 2 == 0)) {
-      return;
-    }
-
+    final riding = horses > 0;
+    final top = riding ? -24.0 : 0.0;
+    final side = riding ? 40.0 : width;
+    game.art.royal.draw(canvas, horses, guards, _clock);
     canvas.save();
-    canvas.translate(width / 2, height);
-    canvas.scale(_scaleX, _scaleY);
-    canvas.translate(-width / 2, -height);
-
-    final sprites = isGrounded ? game.art.heroRun : game.art.heroFlip;
+    if (!riding) {
+      canvas.translate(width / 2, height);
+      canvas.scale(_scaleX, _scaleY);
+      canvas.translate(-width / 2, -height);
+    }
+    final sprites = isGrounded && !riding
+        ? game.art.heroRun
+        : game.art.heroFlip;
     sprites[_frame % sprites.length].render(
       canvas,
-      size: size,
+      position: Vector2((width - side) / 2, top),
+      size: Vector2.all(side),
       overridePaint: _paint,
     );
     canvas.restore();
-
-    if (hasShield) {
-      canvas.drawRect(
-        const Rect.fromLTWH(-2, -2, 36, 36),
+    if (hasShield || invulnTimer > 0) {
+      final aura = Rect.fromLTRB(
+        (width - side) / 2 - 3,
+        top - 2,
+        (width + side) / 2 + 3,
+        height + 2,
+      );
+      _shieldPaint.color = hasShield
+          ? GamePalette.accentCyan
+          : GamePalette.white.withValues(alpha: .5);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(aura, const Radius.circular(9)),
         _shieldPaint,
       );
     }
