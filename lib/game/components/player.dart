@@ -195,7 +195,7 @@ class Player extends PositionComponent
     if (source.isRemoving) return;
     final image = switch (source) {
       RobotEnemy() => game.art.robotFrames.first,
-      DroneEnemy() => game.art.droneFrames.first,
+      DroneEnemy flyer => flyer.spriteFor(game.art),
       ChargerEnemy() => game.art.chargerFrames.first,
       _ => game.art.spikes,
     };

@@ -196,19 +196,35 @@ class RobotEnemy extends PositionComponent
   }
 }
 
+enum Flyer { drone, flutter, jelly }
+
 class DroneEnemy extends PositionComponent
     with HasGameReference<RunnyGame>, CollisionCallbacks, MovingHazard {
   final double _baseY;
   double _animTimer = 0;
-  double _bobTimer = 0;
+  double _bobTimer;
+  final Flyer kind;
+  final double amplitude;
+  final double frequency;
+  Sprite spriteFor(PixelArtBank art) => switch (kind) {
+    Flyer.drone => art.droneFrames[_frame],
+    Flyer.flutter => art.flutterFrames[_frame],
+    Flyer.jelly => art.jellyFrames[_frame],
+  };
   int _frame = 0;
   bool _defeated = false;
   bool _grazed = false;
   final Paint _paint = pixelPaint();
 
-  DroneEnemy({required Vector2 position})
-    : _baseY = position.y,
-      super(position: position, size: Vector2(32, 24));
+  DroneEnemy({
+    required Vector2 position,
+    this.kind = Flyer.drone,
+    this.amplitude = 10,
+    this.frequency = 4,
+    double phase = 0,
+  }) : _baseY = position.y,
+       _bobTimer = phase,
+       super(position: position, size: Vector2(32, 24));
 
   @override
   Future<void> onLoad() async {
@@ -219,17 +235,22 @@ class DroneEnemy extends PositionComponent
   void update(double dt) {
     if (game.state != GameState.playing) return;
     previousBounds = toRect();
-    x -= (game.scrollSpeed + 42) * dt;
-    _bobTimer += dt * 4.0;
-    y = _baseY + sin(_bobTimer) * 10;
+    x -= (game.scrollSpeed + (kind == Flyer.drone ? 42 : 0)) * dt;
+    _bobTimer += dt * frequency;
+    y = _baseY + sin(_bobTimer) * amplitude;
     _checkNearMiss(game, x, y, width, _grazed, () => _grazed = true);
     if (x + width < -32) {
       removeFromParent();
       return;
     }
     _animTimer += dt;
-    if (_animTimer >= 0.08) {
-      _animTimer -= 0.08;
+    final period = switch (kind) {
+      Flyer.drone => .08,
+      Flyer.flutter => .14,
+      Flyer.jelly => .32,
+    };
+    if (_animTimer >= period) {
+      _animTimer -= period;
       _frame = (_frame + 1) % 2;
     }
   }
@@ -272,11 +293,7 @@ class DroneEnemy extends PositionComponent
 
   @override
   void render(Canvas canvas) {
-    game.art.droneFrames[_frame].render(
-      canvas,
-      size: size,
-      overridePaint: _paint,
-    );
+    spriteFor(game.art).render(canvas, size: size, overridePaint: _paint);
   }
 }
 

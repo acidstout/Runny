@@ -23,6 +23,9 @@ enum ChunkType {
   spikeDroneCombo,
   crumblingRiver,
   chargerAmbush,
+  flutterPass,
+  jellyPass,
+  skyRibbon,
 }
 
 class GroundSegment {
@@ -42,12 +45,12 @@ class GroundManager extends Component with HasGameReference<RunnyGame> {
   Random _rng = Random();
   final Paint _tilePaint = pixelPaint();
 
-  ChunkType? _lastChunk;
+  final _recent = <ChunkType>[];
   int _chunkCount = 0;
 
   void reset([int? seed]) {
     segments.clear();
-    _lastChunk = null;
+    _recent.clear();
     _chunkCount = 0;
     _rng = seed != null ? Random(seed) : Random();
     final initialWidth = max(tileWidth * 18, game.worldWidth + tileWidth * 2);
@@ -126,9 +129,21 @@ class GroundManager extends Component with HasGameReference<RunnyGame> {
       pool = ChunkType.values.toList();
     }
 
-    pool.remove(_lastChunk);
+    if (_chunkCount >= 2 && game.runTime < 50) {
+      pool.addAll([
+        ChunkType.flutterPass,
+        ChunkType.jellyPass,
+        ChunkType.skyRibbon,
+      ]);
+    }
+    const flyers = {ChunkType.flutterPass, ChunkType.jellyPass};
+    pool.removeWhere(_recent.contains);
+    if (_recent.reversed.take(2).any(flyers.contains)) {
+      pool.removeWhere(flyers.contains);
+    }
     final chosen = pool[_rng.nextInt(pool.length)];
-    _lastChunk = chosen;
+    _recent.add(chosen);
+    if (_recent.length > 6) _recent.removeAt(0);
     _chunkCount++;
     return chosen;
   }
@@ -145,21 +160,63 @@ class GroundManager extends Component with HasGameReference<RunnyGame> {
     return startX + width;
   }
 
-  void spawnNextChunk() {
+  ChunkType spawnNextChunk() {
     final chunk = _pickNextChunk();
     final speedScale = (game.scrollSpeed / RunnyGame.baseSpeed).clamp(1.0, 1.9);
     var cursor = _rightmostEdge();
     final chunkStart = cursor;
+    // A little breathing room of varying length between encounters.
+    cursor = _appendGround(cursor, _rng.nextInt(5) * 14.0 * speedScale);
 
     switch (chunk) {
-      case ChunkType.coinWave:
-        final width = tileWidth * 10;
+      case ChunkType.flutterPass:
+      case ChunkType.jellyPass:
+        // Keep the entire sweep on the opposite side of the coin path.
+        final high = _rng.nextBool();
+        final flutter = chunk == ChunkType.flutterPass;
+        final width = 400 * speedScale;
         _appendGround(cursor, width);
-        for (var i = 0; i < 6; i++) {
-          final wave = sin(i * 0.9) * 14;
+        game.worldLayer.add(
+          DroneEnemy(
+            position: Vector2(cursor + width / 2 - 16, high ? 55 : 140),
+            kind: flutter ? Flyer.flutter : Flyer.jelly,
+            amplitude: (flutter ? 25 : 31) + _rng.nextDouble() * 5,
+            frequency: flutter ? 2.45 : 1.65,
+            phase: _rng.nextDouble() * pi * 2,
+          ),
+        );
+        for (int i = 0; i < 5; i++) {
+          final t = i / 4;
+          final bend = sin(t * pi) * 18;
           game.worldLayer.add(
             CoinCollectible(
-              position: Vector2(cursor + 44 + i * 38, RunnyGame.groundY - 40 - wave),
+              position: Vector2(
+                cursor + width * (.2 + .6 * t) - 10,
+                high ? 137 + bend : 62 - bend,
+              ),
+            ),
+          );
+        }
+        break;
+
+      case ChunkType.skyRibbon:
+      case ChunkType.coinWave:
+        final ribbon = chunk == ChunkType.skyRibbon;
+        final count = ribbon ? 8 : 6;
+        final width = (ribbon ? 420 : 320) * sqrt(speedScale);
+        _appendGround(cursor, width);
+        final mid = ribbon ? 100.0 : 125 + _rng.nextDouble() * 32;
+        final direction = _rng.nextBool() ? 1 : -1;
+        final bend = 16 + _rng.nextDouble() * 16;
+        for (var i = 0; i < count; i++) {
+          final t = i / (count - 1);
+          final dy = ribbon ? 54 * cos(t * pi) : bend * sin(t * 2 * pi);
+          game.worldLayer.add(
+            CoinCollectible(
+              position: Vector2(
+                cursor + 50 + t * (width - 120),
+                mid + direction * dy,
+              ),
             ),
           );
         }
@@ -168,7 +225,12 @@ class GroundManager extends Component with HasGameReference<RunnyGame> {
       case ChunkType.riverArc:
         cursor = _appendGround(cursor, tileWidth * 3);
         final riverW = (76 * speedScale).roundToDouble();
-        _spawnCoinArc(cursor + riverW * 0.5, RunnyGame.groundY - 62, 5, spread: 24);
+        _spawnCoinArc(
+          cursor + riverW * 0.5,
+          RunnyGame.groundY - 62,
+          5,
+          spread: 24,
+        );
         cursor += riverW;
         _appendGround(cursor, tileWidth * 4);
         break;
@@ -215,7 +277,12 @@ class GroundManager extends Component with HasGameReference<RunnyGame> {
       case ChunkType.riverThenBot:
         cursor = _appendGround(cursor, tileWidth * 3);
         final riverW = (72 * speedScale).roundToDouble();
-        _spawnCoinArc(cursor + riverW * 0.5, RunnyGame.groundY - 58, 3, spread: 24);
+        _spawnCoinArc(
+          cursor + riverW * 0.5,
+          RunnyGame.groundY - 58,
+          3,
+          spread: 24,
+        );
         cursor += riverW;
         final landingW = tileWidth * 5 * speedScale;
         final botX = cursor + landingW;
@@ -235,7 +302,10 @@ class GroundManager extends Component with HasGameReference<RunnyGame> {
         _appendGround(cursor, islandW);
         game.worldLayer.add(
           CoinCollectible(
-            position: Vector2(cursor + islandW * 0.5 - 10, RunnyGame.groundY - 32),
+            position: Vector2(
+              cursor + islandW * 0.5 - 10,
+              RunnyGame.groundY - 32,
+            ),
           ),
         );
         cursor += islandW;
@@ -332,9 +402,16 @@ class GroundManager extends Component with HasGameReference<RunnyGame> {
         );
         final riverW = (92 * speedScale).roundToDouble();
         game.worldLayer.add(
-          DroneEnemy(position: Vector2(cursor + riverW * 0.45, RunnyGame.groundY - 64)),
+          DroneEnemy(
+            position: Vector2(cursor + riverW * 0.45, RunnyGame.groundY - 64),
+          ),
         );
-        _spawnCoinArc(cursor + riverW * 0.5, RunnyGame.groundY - 104, 3, spread: 24);
+        _spawnCoinArc(
+          cursor + riverW * 0.5,
+          RunnyGame.groundY - 104,
+          3,
+          spread: 24,
+        );
         cursor += riverW;
         _appendGround(cursor, tileWidth * 4);
         break;
@@ -383,6 +460,7 @@ class GroundManager extends Component with HasGameReference<RunnyGame> {
         ),
       );
     }
+    return chunk;
   }
 
   void _spawnCoinArc(
@@ -391,6 +469,7 @@ class GroundManager extends Component with HasGameReference<RunnyGame> {
     int count, {
     double spread = 26,
   }) {
+    peakY -= _rng.nextInt(4) * 9;
     final startX = centerX - ((count - 1) * spread) / 2;
     for (var i = 0; i < count; i++) {
       final norm = (i - (count - 1) / 2) / max(1, (count - 1) / 2);
@@ -417,7 +496,10 @@ class GroundManager extends Component with HasGameReference<RunnyGame> {
         final w = min(tileWidth, gapEnd - x);
         water.render(
           canvas,
-          position: Vector2(x.roundToDouble(), RunnyGame.groundY + riverTopOffset),
+          position: Vector2(
+            x.roundToDouble(),
+            RunnyGame.groundY + riverTopOffset,
+          ),
           size: Vector2(w.ceilToDouble(), riverHeight),
           overridePaint: _tilePaint,
         );

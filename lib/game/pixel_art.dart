@@ -230,6 +230,8 @@ class PixelArtBank {
   late final List<Sprite> coinFrames;
   late final List<Sprite> robotFrames;
   late final List<Sprite> droneFrames;
+  late final List<Sprite> flutterFrames;
+  late final List<Sprite> jellyFrames;
   late final List<Sprite> chargerFrames;
   late final List<Sprite> springFrames;
   late final Sprite platformTile;
@@ -261,6 +263,14 @@ class PixelArtBank {
     droneFrames = await Future.wait([
       bakePixelSprite(_drone0, _robotPalette),
       bakePixelSprite(_drone1, _robotPalette),
+    ]);
+    flutterFrames = await Future.wait([
+      bakePixelSprite(_flutterUp, _flutterColors),
+      bakePixelSprite(_flutterDown, _flutterColors),
+    ]);
+    jellyFrames = await Future.wait([
+      bakePixelSprite(_jellyLong, _jellyColors),
+      bakePixelSprite(_jellyShort, _jellyColors),
     ]);
     chargerFrames = await Future.wait([
       bakePixelSprite(_charger0, _chargerPalette),
@@ -848,3 +858,68 @@ List<String> _buildWaterTile() {
   }
   return rows;
 }
+
+const _flutterColors = {
+  'K': Color(0xff402453), 'W': Color(0xfffff8e9),
+  'B': Color(0xffad78de), 'D': Color(0xff7546ab), 'P': Color(0xffff97bd),
+};
+const _jellyColors = {
+  'K': Color(0xff59294d), 'W': Color(0xfffff9ea),
+  'B': Color(0xffff888e), 'D': Color(0xffdf4875), 'P': Color(0xffffd09e),
+};
+const _flutterUp = [
+  '................',
+  'K...K......K...K',
+  'KK.KPKKKKKKPK.KK',
+  'KBKKBBBBBBBBKKBK',
+  'KDKBBWBBBBBBBKDK',
+  'KDKBKKBBBBKKBKDK',
+  '.KKBBKBBBBKBBDK.',
+  '.KKPPBWBBWPPBDK.',
+  '..KDBBBBBBBBBDK.',
+  '...KDDDDDDDDDK..',
+  '....KKKKKKKKK...',
+  '................',
+];
+const _flutterDown = [
+  '................',
+  '....K......K....',
+  '...KPKKKKKKPK...',
+  '...KBBBBBBBBK...',
+  '..KBBWBBBBBBBK..',
+  '.KKBKKBBBBKKBKK.',
+  'KBKBBKBBBBKBBDKK',
+  'KDKPPBWBBWPPBDDK',
+  'KKKDBBBBBBBBBDKK',
+  'K..KDDDDDDDDDK.K',
+  '....KKKKKKKKK...',
+  '................',
+];
+const _jellyLong = [
+  '......KKKK......',
+  '....KKBBBBKK....',
+  '...KBPWWBBBBK...',
+  '..KBPBBBBBBBDK..',
+  '..KBBKKBBKKBBDK.',
+  '.KBBBKBBBBKBBBK.',
+  '.KBBPPBKKBBPPDK.',
+  '.KDDDBBDDBBDDDK.',
+  '..KKDKKDDKKDKK..',
+  '...KDK.KDK.KDK..',
+  '..KDK..KK..KDK..',
+  '...K........K...',
+];
+const _jellyShort = [
+  '................',
+  '.....KKKKKK.....',
+  '...KKBPWWBBKK...',
+  '..KBPBBBBBBBDK..',
+  '.KBBBKKBBKKBBDK.',
+  'KBBBBKBBBBKBBBDK',
+  'KBBBPPBKKBBPPBDK',
+  '.KDDDBBDDBBDDDK.',
+  '..KKDKKDDKKDKK..',
+  '...KK..KK..KK...',
+  '................',
+  '................',
+];
