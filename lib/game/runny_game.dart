@@ -15,6 +15,7 @@ import 'components/parallax_bg.dart';
 import 'components/player.dart';
 import 'daily_system.dart';
 import 'pixel_art.dart';
+import 'music.dart';
 
 enum GameState { start, playing, paused, gameOver }
 
@@ -26,6 +27,8 @@ class RunnyGame extends FlameGame
   static const double maxSpeed = 410;
   static const String _bestScoreKey = 'runny_best_score';
   static const String _skinIndexKey = 'runny_skin_index';
+  static const _sfxVolumeKey = 'runny_sfx_volume';
+  static const defaultSfxVolume = 0.30;
   static const String _sfxEnabledKey = 'runny_sfx_enabled';
   static const String _winterThemeKey = 'runny_winter_theme';
 
@@ -47,6 +50,7 @@ class RunnyGame extends FlameGame
   final ValueNotifier<bool> feverNotifier = ValueNotifier<bool>(false);
   final ValueNotifier<String> bannerNotifier = ValueNotifier<String>('');
   final ValueNotifier<String> powerUpLabelNotifier = ValueNotifier<String>('');
+  final sfxVolume = ValueNotifier<double>(defaultSfxVolume);
   final ValueNotifier<bool> sfxEnabledNotifier = ValueNotifier<bool>(true);
   final ValueNotifier<bool> winterThemeNotifier = ValueNotifier<bool>(true);
 
@@ -68,7 +72,34 @@ class RunnyGame extends FlameGame
   int _comboHits = 0;
   SkyPhase _lastSkyPhase = SkyPhase.day;
   bool _audioReady = false;
+  final music = GameMusic();
+  bool _foreground = true;
+  bool _musicReady = false;
   bool _disposed = false;
+
+  void _syncMusic() {
+    if (_musicReady && !_disposed) {
+      unawaited(music.sync(_foreground && state != GameState.paused));
+    }
+  }
+
+  @override
+  void lifecycleStateChange(AppLifecycleState state) {
+    super.lifecycleStateChange(state);
+    _foreground = state == AppLifecycleState.resumed;
+    _syncMusic();
+  }
+
+  Future<void> cycleMusic() async {
+    final choices = MusicChoice.values;
+    music.choice.value = choices[(music.choice.value.index + 1) % choices.length];
+    _syncMusic();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('runny_music', music.choice.value.name);
+    } catch (_) {}
+  }
+
   final Map<String, List<AudioPlayer>> _sfxPools = {};
   final Map<String, int> _sfxCursor = {};
   final Random _rng = Random();
@@ -121,6 +152,8 @@ class RunnyGame extends FlameGame
     }
     await art.load(currentSkin);
     await _preloadAudio();
+    _musicReady = true;
+    _syncMusic();
 
     await world.addAll([parallax, ground, worldLayer, player]);
     ground.reset();
@@ -154,7 +187,7 @@ class RunnyGame extends FlameGame
           players.add(p);
           p.audioCache = FlameAudio.audioCache;
           await p.setReleaseMode(ReleaseMode.stop);
-          await p.setVolume(0.7);
+          await p.setVolume(sfxVolume.value);
           await p.setSource(AssetSource(entry.key));
         }
       }
@@ -168,16 +201,36 @@ class RunnyGame extends FlameGame
     }
   }
 
+  bool get _canPlaySfx =>
+      _audioReady && !_disposed && sfxEnabledNotifier.value && sfxVolume.value > 0;
+
+  Future<void> saveSfxVolume(double value) async {
+    sfxVolume.value = value.clamp(0.0, 1.0);
+    if (sfxVolume.value == 0) {
+      stopAllSfx();
+    } else {
+      playSfx('coin.wav');
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_sfxVolumeKey, sfxVolume.value);
+    } catch (_) {}
+  }
+
   void playSfx(String file) {
-    if (!_audioReady || _disposed || !sfxEnabledNotifier.value) return;
+    if (!_canPlaySfx) return;
     final pool = _sfxPools[file];
     if (pool == null || pool.isEmpty) return;
     final idx = _sfxCursor[file] ?? 0;
     _sfxCursor[file] = (idx + 1) % pool.length;
     final player = pool[idx];
     unawaited(
-      player.stop().then((_) {
-        if (_audioReady && !_disposed && sfxEnabledNotifier.value) {
+      player.stop().then((_) async {
+        if (!_canPlaySfx) return;
+        if (player.volume != sfxVolume.value) {
+          await player.setVolume(sfxVolume.value);
+        }
+        if (_canPlaySfx) {
           return player.resume();
         }
       }).catchError((_) {}),
@@ -209,6 +262,7 @@ class RunnyGame extends FlameGame
   @override
   void onRemove() {
     _disposed = true;
+    unawaited(music.close());
     _disposeAudioPools();
     super.onRemove();
   }
@@ -238,6 +292,12 @@ class RunnyGame extends FlameGame
       bestScoreNotifier.value = prefs.getInt(_bestScoreKey) ?? 0;
       final savedSkin = prefs.getInt(_skinIndexKey) ?? 0;
       skinIndexNotifier.value = savedSkin.clamp(0, heroSkins.length - 1);
+      final savedMusic = prefs.getString('runny_music');
+      music.choice.value = MusicChoice.values.firstWhere(
+        (track) => track.name == savedMusic, orElse: () => MusicChoice.fun,
+      );
+      sfxVolume.value = (prefs.getDouble(_sfxVolumeKey) ?? defaultSfxVolume)
+          .clamp(0.0, 1.0);
       sfxEnabledNotifier.value = prefs.getBool(_sfxEnabledKey) ?? true;
       winterThemeNotifier.value = prefs.getBool(_winterThemeKey) ?? true;
     } catch (_) {}
@@ -317,6 +377,7 @@ class RunnyGame extends FlameGame
     }
 
     state = GameState.playing;
+    _syncMusic();
     player.followHeight(0.5);
     overlays.remove('start');
     overlays.remove('pause');
@@ -327,6 +388,7 @@ class RunnyGame extends FlameGame
   void pauseGame() {
     if (state != GameState.playing) return;
     state = GameState.paused;
+    _syncMusic();
     overlays.remove('hud');
     overlays.add('pause');
   }
@@ -334,12 +396,14 @@ class RunnyGame extends FlameGame
   void resumeGame() {
     if (state != GameState.paused) return;
     state = GameState.playing;
+    _syncMusic();
     overlays.remove('pause');
     overlays.add('hud');
   }
 
   void returnToMenu() {
     state = GameState.start;
+    _syncMusic();
     _runTime = 0;
     _feverTimer = 0;
     _bannerTimer = 0;
