@@ -8,6 +8,7 @@ import '../pixel_art.dart';
 import '../runny_game.dart';
 import 'collectibles.dart';
 import 'obstacles.dart';
+import '../royal.dart';
 
 class _Afterimage {
   final double x;
@@ -21,25 +22,28 @@ class _Afterimage {
 
 class Player extends PositionComponent
     with HasGameReference<RunnyGame>, CollisionCallbacks {
-  static const double gravity = 1180;
-  static const double jumpVelocity = -410;
-  static const double doubleJumpVelocity = -365;
-  static const double bounceVelocity = -355;
-  static const double springVelocity = -530;
-  static const double slamVelocity = 560;
+  // Exponential tracking reaches 90% of a change in about 105 ms.
+  static const double _response = 22;
+  double _targetY = 0;
+
+  int horses = 0;
+  int guards = 0;
+  double _clock = 0;
+
+  void restoreEscort() {
+    final level = game.daily.upgradeLevel('court');
+    horses = min(level, 2);
+    guards = max(0, level - 2);
+  }
 
   double velocityY = 0;
   bool isGrounded = true;
-  bool hasDoubleJump = true;
   bool hasShield = false;
-  bool isSlamming = false;
   int airStompChain = 0;
   double magnetTimer = 0;
   double dashTimer = 0;
   double invulnTimer = 0;
 
-  double _coyoteTimer = 0;
-  double _jumpBuffer = 0;
   double _animTimer = 0;
   int _frame = 0;
   double _scaleX = 1.0;
@@ -70,18 +74,19 @@ class Player extends PositionComponent
   }
 
   void reset() {
-    position = Vector2(min(84.0, game.worldWidth * 0.22), RunnyGame.groundY - height);
+    position = Vector2(
+      min(84.0, game.worldWidth * 0.22),
+      RunnyGame.groundY - height,
+    );
+    restoreEscort();
+    _targetY = y;
     velocityY = 0;
     isGrounded = true;
-    hasDoubleJump = true;
     hasShield = false;
-    isSlamming = false;
     airStompChain = 0;
     magnetTimer = 0;
     dashTimer = 0;
     invulnTimer = 0;
-    _coyoteTimer = 0;
-    _jumpBuffer = 0;
     _animTimer = 0;
     _frame = 0;
     _scaleX = 1.0;
@@ -90,66 +95,143 @@ class Player extends PositionComponent
     _afterimages.clear();
   }
 
-  void requestJump() {
-    if (isGrounded || _coyoteTimer > 0) {
-      velocityY = jumpVelocity;
-      isGrounded = false;
-      isSlamming = false;
-      _coyoteTimer = 0;
-      _jumpBuffer = 0;
-      hasDoubleJump = true;
-      _scaleX = 0.80;
-      _scaleY = 1.24;
-      _spawnDust();
-      game.playSfx('jump.wav');
-      return;
-    }
-    if (hasDoubleJump) {
-      velocityY = doubleJumpVelocity;
-      hasDoubleJump = false;
-      isSlamming = false;
-      _jumpBuffer = 0;
-      _scaleX = 0.82;
-      _scaleY = 1.22;
-      _spawnDust();
-      game.playSfx('double_jump.wav');
-      return;
-    }
-    _jumpBuffer = 0.1;
+  void followHeight(double fraction) {
+    if (game.state != GameState.playing) return;
+    _targetY = (fraction * RunnyGame.worldHeight - height / 2)
+        .clamp(horses > 0 ? 26.0 : 0.0, RunnyGame.groundY - height)
+        .toDouble();
   }
 
-  void fastFall() {
-    if (isGrounded || isSlamming) return;
-    isSlamming = true;
-    velocityY = max(velocityY, slamVelocity);
-    _scaleX = 0.76;
-    _scaleY = 1.28;
-    game.playSfx('slam.wav');
+  void nudge(double distance) {
+    followHeight((_targetY + height / 2 + distance) / RunnyGame.worldHeight);
   }
 
+  // Keep the feedback from contacts without moving the finger target.
   void bounce() {
-    velocityY = bounceVelocity;
-    isGrounded = false;
-    isSlamming = false;
-    hasDoubleJump = true;
-    airStompChain += 1;
-    _scaleX = 0.82;
-    _scaleY = 1.22;
+    airStompChain++;
+    _scaleX = 0.9;
+    _scaleY = 1.1;
   }
 
   void springLaunch() {
-    velocityY = springVelocity;
-    isGrounded = false;
-    isSlamming = false;
-    hasDoubleJump = true;
-    _scaleX = 0.74;
-    _scaleY = 1.30;
     _spawnDust();
     game.playSfx('spring.wav');
   }
 
-  void takeHit() {
-    if (invulnTimer > 0 || dashTimer > 0) return;
+  // Check a moving hazard against a stationary target in party coordinates.
+  // Intersect the horizontal and vertical overlap intervals over one frame.
+  bool _crosses(Rect from, Rect to, Rect target) {
+    double enter = 0, leave = 1;
+    bool axis(double v, double delta, double lo, double hi) {
+      if (delta.abs() < 1e-8) return v > lo && v < hi;
+      final a = (lo - v) / delta, b = (hi - v) / delta;
+      enter = max(enter, min(a, b));
+      leave = min(leave, max(a, b));
+      return enter < leave;
+    }
+
+    return axis(
+          from.left,
+          to.left - from.left,
+          target.left - from.width,
+          target.right,
+        ) &&
+        axis(
+          from.top,
+          to.top - from.top,
+          target.top - from.height,
+          target.bottom,
+        );
+  }
+
+  bool _blocked(Rect from, Rect to) {
+    // Only the forward face of each shield intercepts. Once a hazard
+    // passes the shield it can still reach the party from above or below.
+    for (var row = 0; row < guards; row++) {
+      final face = RoyalArt.front(horses, row + 1) - 2;
+      if (from.left < face || to.left > face || to.left >= from.left) continue;
+      final t = (from.left - face) / (from.left - to.left);
+      final top = from.top + (to.top - from.top) * t;
+      if (top < 31 - row * 16 && top + from.height > 2 - row * 16) return true;
+    }
+    return false;
+  }
+
+  void _defend(double oldY) {
+    final princess = horses > 0
+        ? const Rect.fromLTRB(6, -18, 27, 14)
+        : const Rect.fromLTRB(6, 4, 26, 30);
+    for (final entity in game.worldLayer.children.toList()) {
+      if (entity is! MovingHazard || entity.isRemoving) continue;
+      final bounds = entity.toRect();
+      final start = (entity.previousBounds ?? bounds)
+          .deflate(5)
+          .translate(-x, -oldY);
+      final end = bounds.deflate(5).translate(-x, -y);
+      if (min(start.left, end.left) > RoyalArt.front(horses, guards) ||
+          max(start.right, end.right) < 0)
+        continue;
+      if (_blocked(start, end)) {
+        _repel(entity);
+        continue;
+      }
+      if (invulnTimer > 0 || dashTimer > 0) continue;
+      var hit = _crosses(start, end, princess);
+      for (int i = 0; !hit && i < horses; i++) {
+        final left = 34.0 + i * 36;
+        hit =
+            _crosses(start, end, Rect.fromLTRB(left + 5, 9, left + 27, 26)) ||
+            _crosses(start, end, Rect.fromLTRB(left + 21, 4, left + 34, 16));
+      }
+      if (hit) {
+        entity.removeFromParent();
+        _takeHit(bounds.center.dx);
+        if (game.state != GameState.playing) return;
+      }
+    }
+  }
+
+  void _repel(PositionComponent source) {
+    if (source.isRemoving) return;
+    final image = switch (source) {
+      RobotEnemy() => game.art.robotFrames.first,
+      DroneEnemy flyer => flyer.spriteFor(game.art),
+      ChargerEnemy() => game.art.chargerFrames.first,
+      _ => game.art.spikes,
+    };
+    source.removeFromParent();
+    game.worldLayer.add(RepelledHazard(image, source, game.worldWidth));
+    _impact(source.x + source.width / 2, source.y + source.height / 2, true);
+  }
+
+  void _loseHorse(double wx) {
+    horses--;
+    invulnTimer = 1.15;
+    _impact(wx, y + 14, false);
+  }
+
+  void _impact(double wx, double wy, bool blocked) {
+    game.playSfx(blocked ? 'stomp.wav' : 'shield_break.wav');
+    game.worldLayer.add(
+      FloatingText(
+        text: blocked ? 'BLOCK!' : 'HORSE RETREATS',
+        position: Vector2(wx, max(12.0, wy - 19)),
+        color: GamePalette.goldBright,
+      ),
+    );
+    game.worldLayer.add(
+      PixelBurst(
+        origin: Vector2(wx, wy),
+        colors: const [GamePalette.goldBright, GamePalette.white],
+        count: 10,
+        gravity: 120,
+        lifeTime: 0.4,
+        speed: 110,
+      ),
+    );
+  }
+
+  void _takeHit(double hitX) {
     if (hasShield) {
       hasShield = false;
       invulnTimer = game.daily.shieldInvulnDuration;
@@ -165,6 +247,10 @@ class Player extends PositionComponent
           speed: 140,
         ),
       );
+      return;
+    }
+    if (horses > 0) {
+      _loseHorse(hitX);
       return;
     }
     game.triggerGameOver();
@@ -184,61 +270,6 @@ class Player extends PositionComponent
     );
   }
 
-  void _onLand(double surfaceY) {
-    y = surfaceY - height;
-    velocityY = 0;
-    if (isSlamming) {
-      isSlamming = false;
-      _scaleX = 1.34;
-      _scaleY = 0.70;
-      _spawnDust();
-    }
-    if (!isGrounded) {
-      isGrounded = true;
-      hasDoubleJump = true;
-      airStompChain = 0;
-      _scaleX = 1.24;
-      _scaleY = 0.78;
-      _spawnDust();
-      if (_jumpBuffer > 0) {
-        requestJump();
-      }
-    }
-  }
-
-  double? _findSupportY(double prevBottom) {
-    final footLeft = x + 8;
-    final footRight = x + width - 8;
-
-    for (final child in game.worldLayer.children) {
-      if (child is FloatingPlatform) {
-        if (footRight >= child.x &&
-            footLeft <= child.x + child.width &&
-            prevBottom <= child.y + 8 &&
-            y + height >= child.y) {
-          return child.y;
-        }
-      } else if (child is CrumblingBridge && !child.fallen) {
-        if (footRight >= child.x &&
-            footLeft <= child.x + child.width &&
-            prevBottom <= child.y + 8 &&
-            y + height >= child.y) {
-          child.triggerStep();
-          return child.y;
-        }
-      }
-    }
-
-    final overGround =
-        game.ground.isGroundAt(footLeft) || game.ground.isGroundAt(footRight);
-    if (overGround &&
-        prevBottom <= RunnyGame.groundY + 10 &&
-        y + height >= RunnyGame.groundY) {
-      return RunnyGame.groundY;
-    }
-    return null;
-  }
-
   @override
   void update(double dt) {
     _scaleX += (1.0 - _scaleX) * min(1.0, 12 * dt);
@@ -249,14 +280,16 @@ class Player extends PositionComponent
     }
     _afterimages.removeWhere((img) => img.life <= 0);
 
+    if (game.state == GameState.start || game.state == GameState.playing) {
+      _clock += dt;
+    }
     if (game.state == GameState.start) {
+      restoreEscort();
       _advanceAnim(dt, 0.11);
       return;
     }
     if (game.state != GameState.playing) return;
 
-    if (_coyoteTimer > 0) _coyoteTimer -= dt;
-    if (_jumpBuffer > 0) _jumpBuffer -= dt;
     if (invulnTimer > 0) invulnTimer -= dt;
     if (magnetTimer > 0) {
       magnetTimer = max(0, magnetTimer - dt);
@@ -271,24 +304,19 @@ class Player extends PositionComponent
       }
     }
 
-    final prevBottom = y + height;
-    velocityY += gravity * dt;
-    y += velocityY * dt;
-
-    final supportY = velocityY >= 0 ? _findSupportY(prevBottom) : null;
-    if (supportY != null) {
-      _onLand(supportY);
-    } else if (isGrounded) {
-      isGrounded = false;
-      _coyoteTimer = 0.08;
+    final previous = y;
+    if (dt > 0) {
+      y += (_targetY - y) * (1 - exp(-_response * dt));
+      if ((_targetY - y).abs() < 0.05) y = _targetY;
+      velocityY = (y - previous) / dt;
     }
+    isGrounded =
+        y >= RunnyGame.groundY - height &&
+        game.ground.isGroundAt(x + width / 2);
+    if (isGrounded) airStompChain = 0;
+    _defend(previous);
 
-    if (y > RunnyGame.worldHeight + 16) {
-      game.triggerGameOver();
-      return;
-    }
-
-    if (game.isFever || isSlamming || dashTimer > 0 || velocityY < -420) {
+    if (horses == 0 && (game.isFever || dashTimer > 0)) {
       _trailTimer += dt;
       if (_trailTimer >= 0.035) {
         _trailTimer = 0;
@@ -296,10 +324,15 @@ class Player extends PositionComponent
       }
     }
 
-    final frameTime = isGrounded
-        ? (0.11 * RunnyGame.baseSpeed / game.scrollSpeed).clamp(0.045, 0.11)
-        : 0.05;
-    _advanceAnim(dt, frameTime);
+    if (isGrounded) {
+      _advanceAnim(
+        dt,
+        (0.11 * RunnyGame.baseSpeed / game.scrollSpeed).clamp(0.045, 0.11),
+      );
+    } else {
+      // Hold the upright pose instead of looping a somersault.
+      _frame = 0;
+    }
   }
 
   void _advanceAnim(double dt, double frameTime) {
@@ -322,26 +355,41 @@ class Player extends PositionComponent
       );
     }
 
-    if (invulnTimer > 0 && ((invulnTimer * 18).floor() % 2 == 0)) {
-      return;
-    }
-
+    final riding = horses > 0;
+    final top = riding ? -24.0 : 0.0;
+    final side = riding ? 40.0 : width;
+    game.art.royal.draw(canvas, horses, guards, _clock);
     canvas.save();
-    canvas.translate(width / 2, height);
-    canvas.scale(_scaleX, _scaleY);
-    canvas.translate(-width / 2, -height);
-
-    final sprites = isGrounded ? game.art.heroRun : game.art.heroFlip;
+    if (!riding) {
+      canvas.translate(width / 2, height);
+      canvas.scale(_scaleX, _scaleY);
+      canvas.translate(-width / 2, -height);
+    }
+    final sprites = isGrounded && !riding
+        ? game.art.heroRun
+        : game.art.heroFlip;
     sprites[_frame % sprites.length].render(
       canvas,
-      size: size,
+      position: Vector2((width - side) / 2, top),
+      size: Vector2.all(side),
       overridePaint: _paint,
     );
     canvas.restore();
-
-    if (hasShield) {
-      canvas.drawRect(
-        const Rect.fromLTWH(-2, -2, 36, 36),
+    if (game.currentSkin.sparkles) {
+      drawStarlight(canvas, (width - side) / 2, top, side, _clock);
+    }
+    if (hasShield || invulnTimer > 0) {
+      final aura = Rect.fromLTRB(
+        (width - side) / 2 - 3,
+        top - 2,
+        (width + side) / 2 + 3,
+        height + 2,
+      );
+      _shieldPaint.color = hasShield
+          ? GamePalette.accentCyan
+          : GamePalette.white.withValues(alpha: .5);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(aura, const Radius.circular(9)),
         _shieldPaint,
       );
     }

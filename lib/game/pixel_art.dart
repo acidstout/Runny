@@ -1,6 +1,9 @@
 import 'dart:ui' as ui;
+import 'dart:math' as math;
 import 'package:flame/components.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'royal.dart';
 
 class GamePalette {
   static const sky = Color(0xFF1898FF);
@@ -64,6 +67,10 @@ class HeroSkin {
     this.cost = 0,
   });
 
+  // Keep the original save key so existing wardrobe purchases carry over.
+  bool get sparkles => id == 'shadow';
+  List<String> get rows => sparkles ? starlightRows : heroPreviewRows;
+
   Map<String, Color> toPalette() => {
         'K': GamePalette.black,
         'B': body,
@@ -71,7 +78,26 @@ class HeroSkin {
         'D': shadow,
         'A': accent,
         'S': shoe,
+        'G': const Color(0xffffb92e),
+        'Y': const Color(0xffffef8f),
+        'F': const Color(0xffffd4ae),
+        'H': const Color(0xff9f443d),
+        'U': const Color(0xffffb268),
+        'V': const Color(0xff6a3044),
+        'E': const Color(0xff295b81),
+        'I': const Color(0xff54e5ef),
+        'R': const Color(0xffce3563),
+        'J': const Color(0xffed996e),
+        'T': const Color(0xfff68145),
+        'P': const Color(0xfff28085),
         'W': GamePalette.white,
+        if (sparkles) ...{
+          'K': const Color(0xff493579), 'V': const Color(0xff8e498b),
+          'H': const Color(0xffd776af), 'T': const Color(0xffffb1d6),
+          'U': const Color(0xffffdfed), 'G': const Color(0xff67e8ff),
+          'Y': const Color(0xfffff5ad), 'I': const Color(0xffe055bb),
+          'M': const Color(0xff73eadd), 'Q': const Color(0xff8353bf),
+        },
       };
 }
 
@@ -147,12 +173,12 @@ const heroSkins = <HeroSkin>[
   ),
   HeroSkin(
     id: 'shadow',
-    name: 'SHADOW',
-    body: Color(0xFF383C58),
-    highlight: Color(0xFF7078A0),
-    shadow: Color(0xFF181828),
-    accent: Color(0xFFFF3040),
-    shoe: Color(0xFFFFF040),
+    name: 'STARLIGHT',
+    body: Color(0xffbf9aff),
+    highlight: Color(0xfff9dafa),
+    shadow: Color(0xff8561df),
+    accent: Color(0xffff6da9),
+    shoe: Color(0xfffff3b1),
     cost: 3000,
   ),
 ];
@@ -198,11 +224,14 @@ Future<Sprite> bakePixelSprite(
 }
 
 class PixelArtBank {
+  final royal = RoyalArt();
   late List<Sprite> heroRun;
   late List<Sprite> heroFlip;
   late final List<Sprite> coinFrames;
   late final List<Sprite> robotFrames;
   late final List<Sprite> droneFrames;
+  late final List<Sprite> flutterFrames;
+  late final List<Sprite> jellyFrames;
   late final List<Sprite> chargerFrames;
   late final List<Sprite> springFrames;
   late final Sprite platformTile;
@@ -219,6 +248,7 @@ class PixelArtBank {
   late final Sprite pine;
 
   Future<void> load([HeroSkin? initialSkin]) async {
+    await royal.load();
     await loadHeroSkin(initialSkin ?? heroSkins.first);
     coinFrames = await Future.wait([
       bakePixelSprite(_coin0, _coinPalette),
@@ -233,6 +263,14 @@ class PixelArtBank {
     droneFrames = await Future.wait([
       bakePixelSprite(_drone0, _robotPalette),
       bakePixelSprite(_drone1, _robotPalette),
+    ]);
+    flutterFrames = await Future.wait([
+      bakePixelSprite(_flutterUp, _flutterColors),
+      bakePixelSprite(_flutterDown, _flutterColors),
+    ]);
+    jellyFrames = await Future.wait([
+      bakePixelSprite(_jellyLong, _jellyColors),
+      bakePixelSprite(_jellyShort, _jellyColors),
     ]);
     chargerFrames = await Future.wait([
       bakePixelSprite(_charger0, _chargerPalette),
@@ -258,174 +296,100 @@ class PixelArtBank {
 
   Future<void> loadHeroSkin(HeroSkin skin) async {
     final palette = skin.toPalette();
-    heroRun = await Future.wait([
-      bakePixelSprite(_heroRun0, palette),
-      bakePixelSprite(_heroRun1, palette),
-      bakePixelSprite(_heroRun2, palette),
-      bakePixelSprite(_heroRun3, palette),
-    ]);
-    heroFlip = await Future.wait([
-      bakePixelSprite(_heroFlip0, palette),
-      bakePixelSprite(_heroFlip1, palette),
-      bakePixelSprite(_heroFlip2, palette),
-      bakePixelSprite(_heroFlip3, palette),
-    ]);
+    final idle = await bakePixelSprite(skin.rows, palette);
+    final stride = await bakePixelSprite([
+      ...skin.rows.take(31),
+      '........KKSSK......KSSKK........',
+    ], palette);
+    heroRun = [idle, stride, idle, stride];
+    heroFlip = [idle];
   }
 }
 
-const heroPreviewRows = _heroRun0;
-
-const _heroRun0 = [
-  '.....KKKKKK.....',
-  '....KLLLLLLK....',
-  '...KLLBBBBBBK...',
-  '..KAAAAAAAAAAK..',
-  'KKAAKBBBBBBBBK..',
-  '.KK.KBBBBWWKWWK.',
-  '....KBBBBWKWKWK.',
-  '....KBBBBWWKWWK.',
-  '....KBBBBBBBBBK.',
-  '...KDBBBBBBBBDK.',
-  '...KDBBBBBBBBDK.',
-  '....KDDDDDDDDK..',
-  '....KBBK..KBBK..',
-  '...KSSK....KSSK.',
-  '..KWWWK....KWWWK',
-  '..KKKKK....KKKKK',
+const heroPreviewRows = [
+  '..................G.............',
+  '.............G...GYG...G........',
+  '.............YG.GYIYG.GY........',
+  '.............GYGYWIGYGYG........',
+  '............VGGGGGGGGGGGV.......',
+  '..........VVHTUUUUUTTTTHHV......',
+  '.........VHTUYYUUTTTTTTTHHV.....',
+  '........VHTUUTTTTTHHTTUTTHV.....',
+  '.......VHTUTTTTHHFFJHHTTTTHV....',
+  '.......VHTTTHHHFFFFFFFHHHTHV....',
+  '......VHTTHHJFFKKKFFFFFKKHHV....',
+  '.....VHTUTHFFFKWWKFFFFFWKFV.....',
+  '....VHTTTHFJFFFWKEFFFFFKEFK.....',
+  '...VHTUHTHJJFFFWEEFFFFFEEFK.....',
+  '..VHTTHHTHYGFFPPFFFFFJFFPK......',
+  '.VHTTHVHTHWGJFFFFFFRRFFFK.......',
+  '.VHTHVHTTHHVVJJFFFFFFJJKK.......',
+  '..VHVHTHHTVKLWWFJJJWWLK.........',
+  '...VHTUHTVKLWLBGWWGBLWLK........',
+  '..VHTTHHVKLBLDBBIGBBDLBLK.......',
+  '.VHTTHVVKFFKDBBLWLBBDKFFK.......',
+  '.VHHV..KJFK.KGGGAGGGK.KFJK......',
+  '..VV...KKK.KLBBLWLBBLK.KKK......',
+  '..........KLBBLWWWLBBLK.........',
+  '.........KLBLBLWLWLBLBLK........',
+  '........KLLBBLWWLWWLBBLLK.......',
+  '.......KLWBLBLWLWLWLBLBWLK......',
+  '......KLBBBBDLWWLWWLDBBBBLK.....',
+  '.....KDLWLLBDLLWWWLLDBLLWLDK....',
+  '....KWWLWWLWWLWWLWWLWWLWWLWWK...',
+  '.....KKKKKKKKKKKKKKKKKKKKKKK....',
+  '...........KSSK...KSSK..........',
 ];
 
-const _heroRun1 = [
-  '................',
-  '.....KKKKKK.....',
-  '....KLLLLLLK....',
-  '...KLLBBBBBBK...',
-  '.KKAAAAAAAAAAK..',
-  'KAA.KBBBBBBBBK..',
-  '....KBBBBWWKWWK.',
-  '....KBBBBWKWKWK.',
-  '....KBBBBWWKWWK.',
-  '....KBBBBBBBBBK.',
-  '...KDBBBBBBBBDK.',
-  '...KDBBBBBBBBDK.',
-  '....KDDDDDDDDK..',
-  '.....KBBKKBBK...',
-  '....KSSKKSSK....',
-  '....KKKKKKKK....',
+const starlightRows = [
+  '..................W.............',
+  '.............W...WYW...W........',
+  '............GYG.WYIYW.GYG.......',
+  '.............GWGWYIYWGWG........',
+  '..........W..VGGWWYWWGGV..W.....',
+  '.........WYWVTTUUUUUUTTTVWYW....',
+  '........WYGWUTWTTUUUTTUTTWGW....',
+  '.........VUTUTTUUTTHTTTTUTV.....',
+  '........VUTUTHHTTFFJHTTUTTHV....',
+  '.......VUTTHTHTFFFFFFFHTHTHV....',
+  '......VUTTWHJFFKKKFFFFFKKHHV....',
+  '.....VTTTWYWFFKWWKFFFFFWKFV.....',
+  '....VUTTHFWJFFFWKEFFFFFKEFK.....',
+  '...VUTHTTWHJFFFWEEFFFFFEEFK.....',
+  '..VTTHTTTWYGFFPPFFFFFJFFPK......',
+  '.VUTTHVHTHWGJFFFFFFRRFFFK.......',
+  'VUTTTVTUTHHVVJJFFFFFFJJKK.......',
+  'VUTHVUTTHGVKWWMFJJJMWWK.........',
+  '.VTHVTHWWYKMLWBGWWGBWLMK........',
+  '..VHTTWYWLKLBDBIYIBDBLLK........',
+  '.VUTTHWWKFFKWLBBIBBLWKFFK.......',
+  '.VTTHV.KJFK.KMWWYWWMK.KFJK......',
+  '..VHV..KKK.KLBBMWMBBLK.KKK......',
+  '...V......KLBWWMYMWWBLK.........',
+  '.........KLLWQWGYGWQWLLK........',
+  '........KBBWQBWMWMWBQWBBK.......',
+  '.......KLWBYWBWLWLWBYWBWLK......',
+  '......KMWWWBBWLLYLLWBBWWWMK.....',
+  '.....KMMGMMMWLLYYYLLWMMMGMMK....',
+  '....KWWLLWWMGWWLYLWWGMWWLLWWK...',
+  '.....KKQKKKKQKKWWWKKQKKKKQKK....',
+  '...........KSSK...KSSK..........',
 ];
 
-const _heroRun2 = [
-  '.....KKKKKK.....',
-  '....KLLLLLLK....',
-  '...KLLBBBBBBK...',
-  '..KAAAAAAAAAAK..',
-  'KKAAKBBBBBBBBK..',
-  '.KK.KBBBBWWKWWK.',
-  '....KBBBBWKWKWK.',
-  '....KBBBBWWKWWK.',
-  '....KBBBBBBBBBK.',
-  '...KDBBBBBBBBDK.',
-  '...KDBBBBBBBBDK.',
-  '....KDDDDDDDDK..',
-  '.....KBKKBBK....',
-  '....KSSK.KSSK...',
-  '...KWWWK.KWWWK..',
-  '...KKKKK.KKKKK..',
-];
-
-const _heroRun3 = [
-  '................',
-  '.....KKKKKK.....',
-  '....KLLLLLLK....',
-  '...KLLBBBBBBK...',
-  'KK.AAAAAAAAAAK..',
-  '.KK.KBBBBBBBBK..',
-  '....KBBBBWWKWWK.',
-  '....KBBBBWKWKWK.',
-  '....KBBBBWWKWWK.',
-  '....KBBBBBBBBBK.',
-  '...KDBBBBBBBBDK.',
-  '...KDBBBBBBBBDK.',
-  '....KDDDDDDDDK..',
-  '.....KBBK.......',
-  '....KSSWK.......',
-  '....KKKKK.......',
-];
-
-const _heroFlip0 = [
-  '................',
-  '....KKKKKKKK....',
-  '...KLLLLBBBBK...',
-  '..KLBBBBWWKWWK..',
-  '..KBBBBBWKWKWK..',
-  '..KAAAAAAAAAAK..',
-  'KKAAKBBBBBBBBK..',
-  '..KDBBBBBBBBDK..',
-  '...KDDDDDDDDK...',
-  '...KSSK..KSSK...',
-  '...KKK....KKK...',
-  '................',
-  '................',
-  '................',
-  '................',
-  '................',
-];
-
-const _heroFlip1 = [
-  '................',
-  '.....KKKKKK.....',
-  '....KDDAAALK....',
-  '...KDDAAABLLK...',
-  '..KSSKBBBBLLK...',
-  '..KSSKBBWWBBK...',
-  '...KKKBBWKWBK...',
-  '....KDBBWWBBK...',
-  '....KDBBBBBBK...',
-  '.....KDDDDDK....',
-  '......KAAK......',
-  '.......KK.......',
-  '................',
-  '................',
-  '................',
-  '................',
-];
-
-const _heroFlip2 = [
-  '................',
-  '....KKKKKKKK....',
-  '...KSSK..KSSK...',
-  '..KDDDDDDDDDDK..',
-  '..KBBBBBBBBBBK..',
-  '..KAAAAAAAAAAK..',
-  '..KWWKWWBBBBKAAK',
-  '..KWKWKWBBBBK.KK',
-  '..KBBBBLLLLLK...',
-  '...KKKKKKKKK....',
-  '................',
-  '................',
-  '................',
-  '................',
-  '................',
-  '................',
-];
-
-const _heroFlip3 = [
-  '................',
-  '......KAAK......',
-  '.....KDDDDDK....',
-  '....KBBBBBBK....',
-  '...KBBWWBBKSSK..',
-  '...KBWKWWBKSSK..',
-  '...KLLBBWWK.KK..',
-  '...KLLBBAAK.....',
-  '....KDDAAAK.....',
-  '.....KKKKKK.....',
-  '................',
-  '................',
-  '................',
-  '................',
-  '................',
-  '................',
-];
+void drawStarlight(Canvas canvas, double x, double y, double side, double time) {
+  final paint = pixelPaint();
+  const points = [(0.01,0.22),(0.96,0.46),(0.14,0.77),(0.85,0.83),(0.53,0.02),(0.50,0.80)];
+  for (var i=0; i<points.length; i++) {
+    final pulse = (1 + math.sin(time*5 + i*2.35)) / 2;
+    final dx=x+side*points[i].$1;
+    final dy=y+side*points[i].$2;
+    final r=side*(.028+.07*pulse);
+    paint.color = (i.isEven ? const Color(0xff96ffff) : const Color(0xfffff3af)).withValues(alpha: .25+.75*pulse);
+    canvas.drawRect(Rect.fromCenter(center: Offset(dx,dy),width:r*2,height:1.2),paint);
+    canvas.drawRect(Rect.fromCenter(center: Offset(dx,dy),width:1.2,height:r*2.4),paint);
+    canvas.drawRect(Rect.fromCenter(center: Offset(dx,dy),width:1.8,height:1.8),paint..color=GamePalette.white);
+  }
+}
 
 const _coinPalette = <String, Color>{
   'K': GamePalette.black,
@@ -894,3 +858,68 @@ List<String> _buildWaterTile() {
   }
   return rows;
 }
+
+const _flutterColors = {
+  'K': Color(0xff402453), 'W': Color(0xfffff8e9),
+  'B': Color(0xffad78de), 'D': Color(0xff7546ab), 'P': Color(0xffff97bd),
+};
+const _jellyColors = {
+  'K': Color(0xff59294d), 'W': Color(0xfffff9ea),
+  'B': Color(0xffff888e), 'D': Color(0xffdf4875), 'P': Color(0xffffd09e),
+};
+const _flutterUp = [
+  '................',
+  'K...K......K...K',
+  'KK.KPKKKKKKPK.KK',
+  'KBKKBBBBBBBBKKBK',
+  'KDKBBWBBBBBBBKDK',
+  'KDKBKKBBBBKKBKDK',
+  '.KKBBKBBBBKBBDK.',
+  '.KKPPBWBBWPPBDK.',
+  '..KDBBBBBBBBBDK.',
+  '...KDDDDDDDDDK..',
+  '....KKKKKKKKK...',
+  '................',
+];
+const _flutterDown = [
+  '................',
+  '....K......K....',
+  '...KPKKKKKKPK...',
+  '...KBBBBBBBBK...',
+  '..KBBWBBBBBBBK..',
+  '.KKBKKBBBBKKBKK.',
+  'KBKBBKBBBBKBBDKK',
+  'KDKPPBWBBWPPBDDK',
+  'KKKDBBBBBBBBBDKK',
+  'K..KDDDDDDDDDK.K',
+  '....KKKKKKKKK...',
+  '................',
+];
+const _jellyLong = [
+  '......KKKK......',
+  '....KKBBBBKK....',
+  '...KBPWWBBBBK...',
+  '..KBPBBBBBBBDK..',
+  '..KBBKKBBKKBBDK.',
+  '.KBBBKBBBBKBBBK.',
+  '.KBBPPBKKBBPPDK.',
+  '.KDDDBBDDBBDDDK.',
+  '..KKDKKDDKKDKK..',
+  '...KDK.KDK.KDK..',
+  '..KDK..KK..KDK..',
+  '...K........K...',
+];
+const _jellyShort = [
+  '................',
+  '.....KKKKKK.....',
+  '...KKBPWWBBKK...',
+  '..KBPBBBBBBBDK..',
+  '.KBBBKKBBKKBBDK.',
+  'KBBBBKBBBBKBBBDK',
+  'KBBBPPBKKBBPPBDK',
+  '.KDDDBBDDBBDDDK.',
+  '..KKDKKDDKKDKK..',
+  '...KK..KK..KK...',
+  '................',
+  '................',
+];

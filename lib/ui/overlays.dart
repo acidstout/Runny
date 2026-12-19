@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../game/daily_system.dart';
 import '../game/pixel_art.dart';
+import '../game/music.dart';
 import '../game/runny_game.dart';
 
 Future<void> _openUrl(String url) async {
@@ -116,12 +117,13 @@ class _StartOverlayState extends State<StartOverlay> {
                           color: GamePalette.goldBright,
                         ),
                       ),
+                      _MusicButton(game: widget.game),
                       ValueListenableBuilder<bool>(
                         valueListenable: widget.game.sfxEnabledNotifier,
                         builder: (_, sfxOn, _) => GestureDetector(
-                          onTap: widget.game.toggleSfx,
+                          onTap: () => _togglePanel('sound'),
                           child: _Badge(
-                            label: sfxOn ? 'SFX' : 'MUTE',
+                            label: _activePanel == 'sound' ? 'CLOSE' : (sfxOn ? 'SFX' : 'SFX OFF'),
                             color: sfxOn ? GamePalette.accentCyan : GamePalette.steelDark,
                           ),
                         ),
@@ -166,6 +168,31 @@ class _StartOverlayState extends State<StartOverlay> {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: switch (_activePanel) {
+                  'sound' => Container(
+                    width: 310,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: GamePalette.panelBg,
+                      border: Border.all(color: GamePalette.white, width: 3),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text('SOUND EFFECTS', style: _pixelStyle(size: 15)),
+                            GestureDetector(
+                              onTap: () => _togglePanel('sound'),
+                              child: const _Badge(label: 'DONE', color: GamePalette.goldBright),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        _SfxControls(game: widget.game),
+                      ],
+                    ),
+                  ),
                   'missions' => _MissionsPanel(
                       daily: widget.game.daily,
                       onClose: () => setState(() => _activePanel = null),
@@ -209,9 +236,9 @@ class _StartOverlayState extends State<StartOverlay> {
           child: Column(
             children: [
               Text(
-                'RUNNY',
+                'ROYAL FLIGHT',
                 style: _pixelStyle(
-                  size: 48,
+                  size: 34,
                   color: GamePalette.goldBright,
                   shadow: GamePalette.accentRed,
                   shadowOffset: 4,
@@ -219,7 +246,7 @@ class _StartOverlayState extends State<StartOverlay> {
               ),
               const SizedBox(height: 4),
               Text(
-                'DASH. STOMP. SURVIVE.',
+                'SLIDE TO FLY  •  LIFT TO HOVER',
                 style: _pixelStyle(size: 12, color: GamePalette.accentCyan),
               ),
             ],
@@ -250,6 +277,65 @@ class _StartOverlayState extends State<StartOverlay> {
       ],
     );
   }
+}
+
+class _SfxControls extends StatelessWidget {
+  final RunnyGame game;
+  const _SfxControls({required this.game});
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: game.sfxEnabledNotifier,
+    builder: (_, enabled, _) => ValueListenableBuilder<double>(
+      valueListenable: game.sfxVolume,
+      builder: (_, volume, _) => Row(
+        children: [
+          GestureDetector(
+            onTap: game.toggleSfx,
+            child: _Badge(
+              label: enabled ? 'SFX ON' : 'SFX OFF',
+              color: enabled ? GamePalette.accentCyan : GamePalette.steel,
+            ),
+          ),
+          Expanded(
+            child: Slider(
+              value: volume,
+              divisions: 20,
+              activeColor: GamePalette.accentCyan,
+              inactiveColor: GamePalette.steel,
+              onChanged: enabled ? (v) => game.sfxVolume.value = v : null,
+              onChangeEnd: game.saveSfxVolume,
+            ),
+          ),
+          SizedBox(
+            width: 40,
+            child: Text(
+              '${(volume * 100).round()}%',
+              textAlign: TextAlign.right,
+              style: _pixelStyle(size: 11),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _MusicButton extends StatelessWidget {
+  final RunnyGame game;
+  const _MusicButton({required this.game});
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<MusicChoice>(
+    valueListenable: game.music.choice,
+    builder: (_, track, _) => GestureDetector(
+      onTap: game.cycleMusic,
+      child: _Badge(
+        label: 'MUSIC: ${track.label}',
+        color: track == MusicChoice.off ? GamePalette.steel : GamePalette.goldBright,
+      ),
+    ),
+  );
 }
 
 class _Badge extends StatelessWidget {
@@ -340,13 +426,13 @@ class _HeroPreview extends StatelessWidget {
   final HeroSkin skin;
   final double pixelSize;
 
-  const _HeroPreview({required this.skin, this.pixelSize = 2.0});
+  const _HeroPreview({required this.skin, this.pixelSize = 1.0});
 
   @override
   Widget build(BuildContext context) {
     return CustomPaint(
-      size: Size(16 * pixelSize, 16 * pixelSize),
-      painter: _HeroPreviewPainter(skin.toPalette(), pixelSize),
+      size: Size(heroPreviewRows.first.length * pixelSize, heroPreviewRows.length * pixelSize),
+      painter: _HeroPreviewPainter(skin, pixelSize),
     );
   }
 }
@@ -355,13 +441,14 @@ class _HeroPreviewPainter extends CustomPainter {
   final Map<String, Color> palette;
   final double pixelSize;
 
-  _HeroPreviewPainter(this.palette, this.pixelSize);
+  final HeroSkin skin;
+  _HeroPreviewPainter(this.skin, this.pixelSize) : palette = skin.toPalette();
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..isAntiAlias = false;
-    for (var y = 0; y < heroPreviewRows.length; y++) {
-      final row = heroPreviewRows[y];
+    for (var y = 0; y < skin.rows.length; y++) {
+      final row = skin.rows[y];
       for (var x = 0; x < row.length; x++) {
         final color = palette[row[x]];
         if (color != null) {
@@ -373,10 +460,11 @@ class _HeroPreviewPainter extends CustomPainter {
         }
       }
     }
+    if (skin.sparkles) drawStarlight(canvas, 0, 0, size.width, 0);
   }
 
   @override
-  bool shouldRepaint(_HeroPreviewPainter oldDelegate) => false;
+  bool shouldRepaint(_HeroPreviewPainter oldDelegate) => oldDelegate.palette != palette;
 }
 
 class _ShopPanel extends StatelessWidget {
@@ -408,7 +496,7 @@ class _ShopPanel extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'SKIN SHOP',
+                    'ROYAL WARDROBE',
                     style: _pixelStyle(size: 16, color: GamePalette.goldBright),
                   ),
                   Text(
@@ -534,7 +622,7 @@ class _ShopCard extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _HeroPreview(skin: skin, pixelSize: 2.0),
+            _HeroPreview(skin: skin),
             const SizedBox(height: 6),
             Text(
               skin.name,
@@ -578,7 +666,7 @@ class _UpgradesPanel extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'UPGRADES',
+                'UPGRADES   •   $bank COINS',
                 style: _pixelStyle(size: 18, color: GamePalette.accentCyan),
               ),
               const SizedBox(height: 12),
@@ -635,9 +723,9 @@ class _UpgradeRow extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(spec.name, style: _pixelStyle(size: 11, color: GamePalette.white)),
+              Text(spec.id == 'court' ? courtNames[level] : spec.name, style: _pixelStyle(size: 11, color: GamePalette.white)),
               const SizedBox(height: 2),
-              Text(spec.desc, style: _pixelStyle(size: 9, color: GamePalette.steel)),
+              Text(spec.id == 'court' ? courtHints[level] : spec.desc, style: _pixelStyle(size: 9, color: GamePalette.steel)),
               const SizedBox(height: 3),
               Row(
                 children: [
@@ -834,6 +922,41 @@ class _MissionRow extends StatelessWidget {
   }
 }
 
+class _FlightControl extends StatefulWidget {
+  final RunnyGame game;
+  const _FlightControl({required this.game});
+
+  @override
+  State<_FlightControl> createState() => _FlightControlState();
+}
+
+class _FlightControlState extends State<_FlightControl> {
+  int? _pointer;
+
+  void _follow(PointerEvent event) {
+    final h = context.size?.height ?? 0;
+    if (_pointer == event.pointer && h > 0) {
+      widget.game.player.followHeight(event.localPosition.dy / h);
+    }
+  }
+
+  void _release(PointerEvent event) {
+    if (_pointer == event.pointer) _pointer = null;
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    behavior: HitTestBehavior.opaque,
+    onPointerDown: (event) {
+      _pointer ??= event.pointer;
+      _follow(event);
+    },
+    onPointerMove: _follow,
+    onPointerUp: _release,
+    onPointerCancel: _release,
+  );
+}
+
 class HudOverlay extends StatelessWidget {
   final RunnyGame game;
 
@@ -841,6 +964,29 @@ class HudOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _FlightControl(game: game),
+        IgnorePointer(child: _indicators()),
+        SafeArea(
+          child: Align(
+            alignment: Alignment.topRight,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: game.pauseGame,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: _Badge(label: 'II', color: GamePalette.white),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _indicators() {
     return SafeArea(
       child: Stack(
         children: [
@@ -971,12 +1117,12 @@ class HudOverlay extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    GestureDetector(
-                      onTap: game.pauseGame,
-                      child: const _Badge(
-                        label: 'II',
-                        color: GamePalette.white,
-                      ),
+                    const Visibility(
+                      visible: false,
+                      maintainSize: true,
+                      maintainAnimation: true,
+                      maintainState: true,
+                      child: _Badge(label: 'II', color: GamePalette.white),
                     ),
                   ],
                 ),
@@ -1051,9 +1197,12 @@ class PauseOverlay extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              'PAUSED',
-              style: _pixelStyle(size: 24, color: GamePalette.goldBright),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('PAUSED', style: _pixelStyle(size: 18, color: GamePalette.goldBright)),
+                _MusicButton(game: game),
+              ],
             ),
             const SizedBox(height: 16),
             GestureDetector(
@@ -1070,49 +1219,21 @@ class PauseOverlay extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: GestureDetector(
-                    onTap: game.startGame,
-                    child: Container(
-                      alignment: Alignment.center,
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      decoration: BoxDecoration(
-                        color: GamePalette.skyDeep,
-                        border: Border.all(color: GamePalette.white, width: 2),
-                      ),
-                      child: Text('RESTART', style: _pixelStyle(size: 12)),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                ValueListenableBuilder<bool>(
-                  valueListenable: game.sfxEnabledNotifier,
-                  builder: (_, sfxOn, _) => GestureDetector(
-                    onTap: game.toggleSfx,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: sfxOn ? GamePalette.accentCyan : GamePalette.steelDark,
-                        border: Border.all(color: GamePalette.white, width: 2),
-                      ),
-                      child: Text(
-                        sfxOn ? 'SFX' : 'MUTE',
-                        style: _pixelStyle(
-                          size: 12,
-                          color: sfxOn ? GamePalette.black : GamePalette.white,
-                          shadowOffset: sfxOn ? 0 : 2,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
             GestureDetector(
-              onTap: game.returnToMenu,
+              onTap: game.startGame,
+              child: Container(
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                decoration: BoxDecoration(
+                  color: GamePalette.skyDeep,
+                  border: Border.all(color: GamePalette.white, width: 2),
+                ),
+                child: Text('RESTART', style: _pixelStyle(size: 12)),
+              ),
+            ),
+            _SfxControls(game: game),
+            GestureDetector(
+              onTap: game.bankAndMenu,
               child: Container(
                 width: double.infinity,
                 alignment: Alignment.center,
@@ -1121,7 +1242,7 @@ class PauseOverlay extends StatelessWidget {
                   color: GamePalette.steelDark,
                   border: Border.all(color: GamePalette.white, width: 2),
                 ),
-                child: Text('MENU', style: _pixelStyle(size: 12)),
+                child: Text('BANK & MENU', style: _pixelStyle(size: 12)),
               ),
             ),
           ],

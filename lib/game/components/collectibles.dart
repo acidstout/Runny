@@ -29,6 +29,14 @@ class CoinCollectible extends PositionComponent
   void update(double dt) {
     if (game.state != GameState.playing) return;
 
+    final rider = game.player;
+    if (rider.horses > 0 &&
+        x + width > rider.x + rider.width &&
+        x < rider.x + 34 + 36 * rider.horses &&
+        y + height > rider.y + 4 && y < rider.y + 30) {
+      _collect();
+      return;
+    }
     if (game.player.magnetTimer > 0) {
       final px = game.player.x + game.player.width / 2;
       final py = game.player.y + game.player.height / 2;
@@ -65,7 +73,11 @@ class CoinCollectible extends PositionComponent
     PositionComponent other,
   ) {
     super.onCollisionStart(intersectionPoints, other);
-    if (_collected || other is! Player) return;
+    if (other is Player) _collect();
+  }
+
+  void _collect() {
+    if (_collected || game.state != GameState.playing) return;
     _collected = true;
     game.collectCoin(x + width / 2, y);
     game.worldLayer.add(

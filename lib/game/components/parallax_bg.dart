@@ -34,6 +34,45 @@ class ParallaxBg extends Component with HasGameReference<RunnyGame> {
   final Paint _speedLinePaint = pixelPaint(const Color(0x55FFFFFF));
   final Paint _spritePaint = pixelPaint();
   double _speedLineOffset = 0;
+  double _castleOffset = 0;
+  final _detail = pixelPaint();
+
+  void _castle(Canvas canvas, double x, SkyPhase phase) {
+    final night = phase == SkyPhase.night;
+    final wall = night ? const Color(0xff736ca6) : const Color(0xffeee0ee);
+    final shade = night ? const Color(0xff514987) : const Color(0xffb5addb);
+    final roof = night ? const Color(0xffae6caa) : const Color(0xffce719f);
+    final glass = night ? const Color(0xffffdf93) : const Color(0xff796eac);
+    void box(double a, double b, double w, double h, Color color) {
+      canvas.drawRect(Rect.fromLTWH(x + a, b, w, h), _detail..color = color);
+    }
+
+    void tower(double left, double top, double width) {
+      box(left, top, width, 216 - top, wall);
+      box(left + width - 5, top, 5, 216 - top, shade);
+      final mid = left + width / 2;
+      for (int i = 0; i < 6; i++) {
+        final half = (width / 2 + 2) * (6 - i) / 6;
+        box(mid - half, top - 4 * (i + 1), half * 2, 4, roof);
+        box(mid, top - 4 * (i + 1), half, 4, const Color(0x44342376));
+      }
+      box(mid - 1, top - 36, 2, 12, shade);
+      box(mid + 1, top - 36, 10, 4, roof);
+      box(mid + 1, top - 32, 6, 2, roof);
+      for (double y = top + 6; y < 200; y += 16) {
+        box(mid - 3, y, 4, 8, glass);
+        box(mid - 2, y - 2, 2, 2, glass);
+      }
+    }
+
+    tower(25, 112, 22);
+    box(8, 157, 58, 59, shade);
+    for (double a = 10; a < 68; a += 8) {
+      box(a, 151, 5, 6, shade);
+    }
+    tower(0, 141, 16);
+    tower(54, 133, 16);
+  }
 
   static const _stars = <Offset>[
     Offset(32, 22),
@@ -84,8 +123,13 @@ class ParallaxBg extends Component with HasGameReference<RunnyGame> {
     while (items.length < needed) {
       final i = items.length;
       final x = items.isEmpty ? offsetX : items.last.x + spacing;
-      final y = staggerY ? baseY + (i % 2) * 18 : baseY;
-      items.add(_SceneryItem(x, y, w, h));
+      final scale = const [1.0, .66, .84, 1.16, .74, .94, .58][i % 7];
+      final height = (h * scale).roundToDouble();
+      final y = staggerY
+          ? baseY + (i * 19) % 46 + (i % 3) * 6
+          : baseY + h - height;
+      final width = items == _mountains ? w : (w * scale).roundToDouble();
+      items.add(_SceneryItem(x, y, width, height));
     }
   }
 
@@ -95,6 +139,7 @@ class ParallaxBg extends Component with HasGameReference<RunnyGame> {
     _scrollLayer(_clouds, speed * 0.12 * dt, 150.0);
     _scrollLayer(_mountains, speed * 0.25 * dt, 128.0);
     _scrollLayer(_palms, speed * 0.55 * dt, 130.0);
+    _castleOffset = (_castleOffset + speed * .19 * dt) % 860;
     _speedLineOffset = (_speedLineOffset + speed * 2.2 * dt) % 120.0;
     if (game.winterThemeNotifier.value) {
       final w = game.worldWidth;
@@ -149,14 +194,39 @@ class ParallaxBg extends Component with HasGameReference<RunnyGame> {
       (SkyPhase.night, false) => GamePalette.nightHorizon,
     };
 
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, game.worldWidth, RunnyGame.groundY),
-      _skyPaint,
-    );
-    canvas.drawRect(
-      Rect.fromLTWH(0, RunnyGame.groundY - 36, game.worldWidth, 36),
-      _horizonPaint,
-    );
+    final glow = switch (phase) {
+      SkyPhase.day => const Color(0xfffff2da),
+      SkyPhase.sunset => const Color(0xffffc697),
+      SkyPhase.night => const Color(0xff9283cf),
+    };
+    for (int i = 0; i < 18; i++) {
+      _detail.color = Color.lerp(_skyPaint.color, glow, i / 22)!;
+      canvas.drawRect(Rect.fromLTWH(0, i * 12.0, game.worldWidth, 12), _detail);
+    }
+    canvas.drawRect(Rect.fromLTWH(0, 180, game.worldWidth, 36), _horizonPaint);
+    final moon = phase == SkyPhase.night;
+    final sunX = (game.worldWidth * .72).roundToDouble();
+    final sunY = phase == SkyPhase.sunset ? 107.0 : 56.0;
+    _detail.color = moon ? const Color(0xfffff5df) : const Color(0xffffe7a2);
+    for (int i = 0; i < 11; i++) {
+      final half = const [
+        6,
+        10,
+        13,
+        15,
+        16,
+        16,
+        16,
+        15,
+        13,
+        10,
+        6,
+      ][i].toDouble();
+      canvas.drawRect(
+        Rect.fromLTWH(sunX - half, sunY + i * 3, half * 2, 3),
+        _detail,
+      );
+    }
     if (winter) {
       canvas.drawRect(
         Rect.fromLTWH(0, RunnyGame.groundY - 4, game.worldWidth, 4),
@@ -181,6 +251,9 @@ class ParallaxBg extends Component with HasGameReference<RunnyGame> {
         overridePaint: _spritePaint,
       );
     }
+    for (double x = 214 - _castleOffset; x < game.worldWidth; x += 860) {
+      if (x > -72) _castle(canvas, x.roundToDouble(), phase);
+    }
     for (final m in _mountains) {
       art.mountain.render(
         canvas,
@@ -202,7 +275,12 @@ class ParallaxBg extends Component with HasGameReference<RunnyGame> {
       for (final f in _snowflakes) {
         if (f.x < game.worldWidth) {
           canvas.drawRect(
-            Rect.fromLTWH(f.x.roundToDouble(), f.y.roundToDouble(), f.size, f.size),
+            Rect.fromLTWH(
+              f.x.roundToDouble(),
+              f.y.roundToDouble(),
+              f.size,
+              f.size,
+            ),
             _starPaint,
           );
         }
@@ -211,9 +289,14 @@ class ParallaxBg extends Component with HasGameReference<RunnyGame> {
     if (game.state == GameState.playing &&
         (game.scrollSpeed > 290 || game.isFever)) {
       for (var i = 0; i < 4; i++) {
-        final lx = (game.worldWidth - ((_speedLineOffset + i * 95) % (game.worldWidth + 60)));
+        final lx =
+            (game.worldWidth -
+            ((_speedLineOffset + i * 95) % (game.worldWidth + 60)));
         final ly = 28.0 + (i * 44.0);
-        canvas.drawRect(Rect.fromLTWH(lx.roundToDouble(), ly, 26, 2), _speedLinePaint);
+        canvas.drawRect(
+          Rect.fromLTWH(lx.roundToDouble(), ly, 26, 2),
+          _speedLinePaint,
+        );
       }
     }
   }
