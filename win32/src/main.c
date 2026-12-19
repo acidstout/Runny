@@ -19,7 +19,8 @@ static RECT s_dest;                 /* framebuffer destination inside the client
 static int s_client_w = 1, s_client_h = 1;
 static bool s_fullscreen;
 static WINDOWPLACEMENT s_prev_place = {sizeof(WINDOWPLACEMENT)};
-static bool s_mouse_down;
+static bool s_mouse_down;           /* left button held on the play area */
+static bool s_sliding;              /* left button dragging the volume slider */
 static int s_drag_last_y;
 static float s_drag_accum;
 static bool s_minimized;
@@ -55,14 +56,17 @@ static void update_layout(void)
     s_dest.bottom = s_dest.top + dh;
 }
 
+/* Maps a client point to framebuffer pixels; false when it lies outside (outputs still set). */
 static bool client_to_fb(int cx, int cy, int *fx, int *fy)
 {
     int dw = s_dest.right - s_dest.left, dh = s_dest.bottom - s_dest.top;
+    *fx = *fy = -1;
     if (dw <= 0 || dh <= 0) return false;
     *fx = (int)((long long)(cx - s_dest.left) * g_fb.w / dw);
     *fy = (int)((long long)(cy - s_dest.top) * g_fb.h / dh);
     return *fx >= 0 && *fy >= 0 && *fx < g_fb.w && *fy < g_fb.h;
 }
+
 
 static void present(HDC dc)
 {
@@ -130,47 +134,152 @@ static void on_confirm_key(void)
     }
 }
 
+/* Escape (fixed) and the gamepad pause button: pause / resume, close a panel, leave game over. */
+static void on_back(void)
+{
+    if (g_view.state == GS_PLAYING) game_pause();
+    else if (g_view.state == GS_PAUSED) game_resume();
+    else if (g_view.state == GS_START && g_view.panel == PANEL_CONTROLS) g_view.panel = PANEL_OPTIONS;
+    else if (g_view.state == GS_START && g_view.panel != PANEL_NONE) g_view.panel = PANEL_NONE;
+    else if (g_view.state == GS_GAMEOVER) game_to_menu();
+}
+
+#ifdef RUNNY_PADSIM
+void input_sim_press(int id);   /* test build only */
+void game_debug_skip(void);
+void game_debug_dash(void);
+#endif
+
 static void on_key(WPARAM vk, LPARAM lp)
 {
     bool repeat = (lp & (1 << 30)) != 0;
+#ifdef RUNNY_PADSIM
+    {
+        static const struct { WPARAM vk; int id; } sim[] = {
+            {VK_NUMPAD8, PAD_UP}, {VK_NUMPAD2, PAD_DOWN}, {VK_NUMPAD4, PAD_LEFT}, {VK_NUMPAD6, PAD_RIGHT},
+            {VK_NUMPAD5, PAD_A}, {VK_NUMPAD0, PAD_B}, {VK_NUMPAD9, PAD_START}, {VK_NUMPAD7, PAD_X},
+        };
+        if (vk == VK_NUMPAD3) { if (!repeat) game_debug_skip(); return; }
+        if (vk == VK_NUMPAD1) { if (!repeat) game_debug_dash(); return; }
+        for (size_t i = 0; i < COUNT_OF(sim); i++)
+            if (sim[i].vk == vk) { if (!repeat) input_sim_press(sim[i].id); return; }
+    }
+#endif
+    if (input_capturing(NULL, NULL)) {       /* the controls panel waits for a key */
+        if (!repeat) input_capture_key((int)vk);
+        return;
+    }
+    input_used_keyboard();
     switch (vk) {
     case VK_F11:
         if (!repeat) toggle_fullscreen();
-        break;
-    case VK_ESCAPE: case 'P':
-        if (repeat) break;
-        if (g_view.state == GS_PLAYING) game_pause();
-        else if (g_view.state == GS_PAUSED) game_resume();
-        else if (g_view.state == GS_START && g_view.panel != PANEL_NONE && vk == VK_ESCAPE) g_view.panel = PANEL_NONE;
-        else if (g_view.state == GS_GAMEOVER && vk == VK_ESCAPE) game_to_menu();
-        break;
-    case VK_DOWN: case 'S':
-        if (!repeat) game_fast_fall();
-        break;
-    case VK_SPACE: case VK_UP: case 'W':
-        if (!repeat) on_confirm_key();
-        break;
+        return;
+    case VK_ESCAPE:
+        if (!repeat) on_back();
+        return;
     case VK_RETURN:
-        if (repeat) break;
+        if (repeat) return;
         if (g_view.state == GS_PAUSED) game_resume();
         else if (g_view.state != GS_PLAYING) game_start();
-        break;
+        return;
     default:
         break;
     }
+    if (repeat) return;
+    switch (input_action_for_key((int)vk)) {
+    case ACT_JUMP: on_confirm_key(); break;
+    case ACT_SLAM: game_fast_fall(); break;
+    case ACT_PAUSE:
+        if (g_view.state == GS_PLAYING) game_pause();
+        else if (g_view.state == GS_PAUSED) game_resume();
+        break;
+    default: break;
+    }
+}
+
+static bool pad_action(u32 pressed, int act)
+{
+    for (int s = 0; s < BIND_SLOTS; s++) {
+        int id = g_save.pads[act][s];
+        if (id > 0 && (pressed & (1u << id))) return true;
+    }
+    return false;
+}
+
+#define PAD_BIT(b) (1u << (b))
+static const u32 k_nav_bits[4] = {
+    PAD_BIT(PAD_UP) | PAD_BIT(PAD_LS_UP), PAD_BIT(PAD_DOWN) | PAD_BIT(PAD_LS_DOWN),
+    PAD_BIT(PAD_LEFT) | PAD_BIT(PAD_LS_LEFT), PAD_BIT(PAD_RIGHT) | PAD_BIT(PAD_LS_RIGHT),
+};
+static float s_nav_hold;   /* seconds a direction has been held in a menu, for auto-repeat */
+
+/* Menus (start, panels, pause, game over): d-pad / left stick move the focus, A presses,
+   B and Start go back. These menu buttons are fixed; the bindings apply to play. */
+static void on_pad_menu(u32 pressed)
+{
+    if (pressed & (PAD_BIT(PAD_B) | PAD_BIT(PAD_START) | PAD_BIT(PAD_BACK))) { on_back(); return; }
+    if (pressed & PAD_BIT(PAD_A)) { ui_nav_press(); return; }
+    for (int d = 0; d < 4; d++)
+        if (pressed & k_nav_bits[d]) { ui_nav((NavDir)d); s_nav_hold = 0; }
+}
+
+/* held direction in a menu: repeat after 0.4 s, then every 0.1 s */
+static void pad_menu_repeat(float dt)
+{
+    u32 held = input_pads_held();
+    int dir = -1;
+    for (int d = 0; d < 4 && dir < 0; d++)
+        if (held & k_nav_bits[d]) dir = d;
+    if (dir < 0 || g_view.state == GS_PLAYING || input_capturing(NULL, NULL)) { s_nav_hold = 0; return; }
+    s_nav_hold += dt;
+    if (s_nav_hold >= 0.4f) {
+        ui_nav((NavDir)dir);
+        s_nav_hold -= 0.1f;   /* next repeat in 0.1 s */
+    }
+}
+
+static void on_pad(u32 pressed)
+{
+    if (input_capture_pad(pressed)) return;   /* the controls panel waits for a button */
+    if (g_view.state != GS_PLAYING) { on_pad_menu(pressed); return; }
+    if (pad_action(pressed, ACT_PAUSE)) { on_back(); return; }
+    if (pad_action(pressed, ACT_JUMP)) {
+        if (g_view.state == GS_PAUSED) game_resume();
+        else on_confirm_key();
+    }
+    if (pad_action(pressed, ACT_SLAM)) game_fast_fall();
 }
 
 static void on_mouse_down(int cx, int cy)
 {
     int fx, fy;
-    if (!client_to_fb(cx, cy, &fx, &fy)) {
-        if (g_view.state == GS_PLAYING) game_jump();
-        return;
+    bool inside = client_to_fb(cx, cy, &fx, &fy);
+    UiAction a = UI_NONE;
+    if (inside) {
+        ui_set_mouse(fx, fy);
+        a = ui_hit(fx, fy);
     }
-    ui_set_mouse(fx, fy);
-    UiAction a = ui_hit(fx, fy);
-    if (a != UI_NONE) ui_activate(a);
-    else if (g_view.state == GS_PLAYING) game_jump();
+    if (a == UI_SLIDER || a == UI_MSLIDER) {
+        s_sliding = true;
+        ui_slider_grab(a);
+        ui_slider_drag(fx, false);
+    } else if (a != UI_NONE) {
+        ui_activate(a);
+    } else if (g_view.state == GS_PLAYING) {
+        s_mouse_down = true;
+        game_jump();
+    }
+}
+
+static void end_drag(int cx, int cy)
+{
+    if (s_sliding) {
+        int fx, fy;
+        client_to_fb(cx, cy, &fx, &fy);
+        ui_slider_drag(fx, true);
+    }
+    s_sliding = false;
+    s_mouse_down = false;
 }
 
 /* ---------------------------------------------------------------- window proc */
@@ -186,6 +295,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_ACTIVATE:
         if (LOWORD(wp) == WA_INACTIVE) {
             game_pause();
+            if (s_sliding) { ui_slider_commit(); s_sliding = false; }
             s_mouse_down = false;
         }
         return 0;
@@ -233,14 +343,19 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return MAKELRESULT(0, MNC_CLOSE);
     case WM_LBUTTONDOWN:
         SetCapture(hwnd);
-        s_mouse_down = true;
         s_drag_last_y = GET_Y_LPARAM(lp);
         s_drag_accum = 0;
         on_mouse_down(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
         return 0;
     case WM_LBUTTONUP:
-        s_mouse_down = false;
+        end_drag(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
         ReleaseCapture();
+        return 0;
+    case WM_CAPTURECHANGED:
+        if ((HWND)lp != hwnd && (s_sliding || s_mouse_down)) {
+            if (s_sliding) ui_slider_commit();
+            s_sliding = s_mouse_down = false;
+        }
         return 0;
     case WM_RBUTTONDOWN:
         game_fast_fall();
@@ -249,7 +364,9 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp), fx, fy;
         if (client_to_fb(x, y, &fx, &fy)) ui_set_mouse(fx, fy);
         else ui_set_mouse(-1, -1);
-        if (s_mouse_down && g_view.state == GS_PLAYING) {
+        if (s_sliding) {
+            ui_slider_drag(fx, false);
+        } else if (s_mouse_down && g_view.state == GS_PLAYING) {
             /* swipe down = slam (original: drag delta > 5 logical px) */
             int dh = s_dest.bottom - s_dest.top;
             float scale = dh > 0 ? (float)FB_H / (float)dh : 1.0f;
@@ -314,6 +431,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
     game_init();
     audio_init(inst);
     audio_set_enabled(g_save.sfx);
+    audio_set_sfx_volume(g_save.sfx_volume);
+    audio_set_music_volume(g_save.music_volume);
+    audio_music_enable(g_save.music_on);
 
     WNDCLASSEXW wc = {sizeof wc};
     wc.style = CS_OWNDC | CS_HREDRAW | CS_VREDRAW;
@@ -371,7 +491,17 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
         QueryPerformanceCounter(&now);
         float dt = (float)((double)(now.QuadPart - last.QuadPart) / (double)freq.QuadPart);
         last = now;
+        u32 pad = input_poll_pads();
+#ifdef RUNNY_PADSIM
+        bool focused = !s_minimized;   /* test build: driven by posted messages, maybe from the background */
+#else
+        bool focused = !s_minimized && GetForegroundWindow() == s_hwnd;
+#endif
+        if (pad && focused) on_pad(pad);
+        if (focused) pad_menu_repeat(dt);
         game_update(dt);
+        /* music plays while the window is in front and the game is not paused (main.dart _syncMusic) */
+        audio_music_active(!s_minimized && GetForegroundWindow() == s_hwnd && g_view.state != GS_PAUSED);
 #ifdef RUNNY_BENCH
         /* Benchmark build: auto-play, log average render/present cost to runny_bench.txt. */
         static double t_render, t_present;

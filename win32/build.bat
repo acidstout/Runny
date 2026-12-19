@@ -22,6 +22,6 @@ if "%ARCH%"=="x86" set LFLAGS=%LFLAGS% /SAFESEH
 set LIBS=user32.lib gdi32.lib winmm.lib dwmapi.lib shell32.lib ole32.lib
 
 rc /nologo /fo %OBJ%\runny.res res\runny.rc || exit /b 1
-cl %CFLAGS% /Fo%OBJ%\ /c src\main.c src\game.c src\render.c src\ui.c src\art.c src\audio.c src\save.c || exit /b 1
+cl %CFLAGS% /Fo%OBJ%\ /c src\main.c src\game.c src\render.c src\ui.c src\art.c src\audio.c src\save.c src\input.c || exit /b 1
 link %LFLAGS% /OUT:%OUT%\Runny.exe %OBJ%\*.obj %OBJ%\runny.res %LIBS% || exit /b 1
 echo Built %OUT%\Runny.exe

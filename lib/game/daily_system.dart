@@ -21,11 +21,15 @@ class UpgradeSpec {
   int get maxLevel => costs.length;
 }
 
-const courtNames = ['HORSE & CARRIAGE', 'SECOND HORSE', 'ROYAL GUARD', 'SECOND GUARD', 'FULL ROYAL ESCORT'];
-const courtHints = ['COLLECT COINS WITH YOUR HORSE', 'EXTEND YOUR REACH', 'BLOCK HEAD-ON ATTACKS', 'GUARD THE UPPER ROW', 'FRONT COVER • WATCH ABOVE & BELOW'];
+const courtNames = ['HORSE & CARRIAGE', 'ROYAL GUARD', 'FULL ROYAL ESCORT'];
+const courtHints = ['COLLECT COINS WITH YOUR HORSE', 'BLOCK HEAD-ON ATTACKS', 'HORSE COLLECTS • GUARD BLOCKS'];
+
+/// Princess mode (carriage, princess, horse, guard) is bought once with banked coins.
+const princessCost = 5000;
+const princessId = 'princess';
 
 const List<UpgradeSpec> upgradeSpecs = [
-  UpgradeSpec(id: 'court', name: 'ROYAL ESCORT', desc: 'RESTORED EVERY RUN', costs: [5, 12, 18, 25]),
+  UpgradeSpec(id: 'court', name: 'ROYAL ESCORT', desc: 'RESTORED EVERY RUN', costs: [5, 18]),
   UpgradeSpec(
     id: 'magnet',
     name: 'MAGNET BOOST',
@@ -213,7 +217,11 @@ class DailySystem {
     return true;
   }
 
-  int upgradeLevel(String id) => upgrades[id] ?? 0;
+  // Saves from 1.2.0 may hold more escort levels than the two that remain.
+  int upgradeLevel(String id) {
+    final spec = upgradeSpecs.where((s) => s.id == id).firstOrNull;
+    return min(upgrades[id] ?? 0, spec?.maxLevel ?? 0);
+  }
 
   double get magnetDuration => 6.0 + upgradeLevel('magnet') * 1.5;
 

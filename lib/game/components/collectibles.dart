@@ -5,6 +5,7 @@ import 'package:flame/components.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../pixel_art.dart';
+import '../royal.dart';
 import '../runny_game.dart';
 import 'player.dart';
 
@@ -32,7 +33,7 @@ class CoinCollectible extends PositionComponent
     final rider = game.player;
     if (rider.horses > 0 &&
         x + width > rider.x + rider.width &&
-        x < rider.x + 34 + 36 * rider.horses &&
+        x < rider.x + RoyalArt.front(rider.horses, 0) &&
         y + height > rider.y + 4 && y < rider.y + 30) {
       _collect();
       return;

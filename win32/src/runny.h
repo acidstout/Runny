@@ -1,5 +1,5 @@
 /*
- * Runny for Windows - native Win32 port of "Runny: Pixel Endless Runner".
+ * Runny for Windows - native Win32 port of "Runny" (Royal Flight edition).
  * Original Flutter/Flame game (c) sidhant947, GPL-3.0. This port is GPL-3.0 too.
  *
  * Shared declarations. Pure C17, Win32 + GDI + winmm only.
@@ -41,7 +41,9 @@ static inline int sat_add(int a, int b) /* saturating add for scores/coins */
 #define WORLD_H     270.0f
 #define GROUND_Y    216.0f
 #define BASE_SPEED  190.0f
-#define MAX_SPEED   410.0f
+#define LEVEL_SPEED_STEP 1.15f     /* normal speed x1.15 with every level */
+#define LEVEL_SPEED_CAP  4.05f     /* at most BASE_SPEED x 1.15^10 (level 11), so collisions stay exact */
+#define DASH_TIME   6.0f           /* rocket dash duration in seconds */
 
 /* The framebuffer is 2 fb pixels per world unit; width follows the window aspect. */
 #define FB_SCALE  2
@@ -112,6 +114,7 @@ void fb_frame(int x, int y, int w, int h, int t, u32 color);
 /* Nearest-neighbour scaled blit. tint_a 0 = none; alpha 255 = opaque. */
 void fb_blit(const Sprite *s, int dx, int dy, int dw, int dh, u32 tint, int tint_a, int alpha);
 u32 color_mix(u32 a, u32 b, int t /*0..256 toward b*/);
+void fb_blit_rot(const Sprite *s, float cx, float cy, float dw, float dh, float angle);
 
 /* Bitmap font: bold 5x7 glyphs, scale p => cap height 7p, advance 7p. */
 void font_init(void);
@@ -127,16 +130,20 @@ typedef struct {
     const char *name;
     u32 body, highlight, shadow, accent, shoe;
     int cost;
+    bool sparkles;      /* the Starlight skin: own sprite rows + twinkles */
 } HeroSkin;
 
 extern const HeroSkin g_skins[SKIN_COUNT];
+const HeroSkin *hero_skin(int i);   /* the skin as shown in the current mode (classic slot 8 = SHADOW) */
 
 typedef struct {
-    Sprite hero_run[4], hero_flip[4];
-    Sprite hero_preview[SKIN_COUNT];
-    Sprite coin[4], robot[2], drone[2], charger[2], spring[2];
+    /* classic: 16x16 runner, 4 run + 4 flip frames; princess: 32x32, idle/stride, flips = idle */
+    Sprite hero_run[4], hero_flip[4], hero_idle;
+    Sprite hero_preview[2][SKIN_COUNT];  /* [princess_mode][skin] */
+    Sprite coin[4], robot[2], drone[2], charger[2], spring[2], flutter[2], jelly[2];
     Sprite platform, bridge, shield_item, magnet_item, dash_item, spikes;
     Sprite ground, water, cloud, mountain, palm, pine, mini_coin;
+    Sprite coach, wheel, guard, horse, chestnut;   /* royal escort */
 } ArtBank;
 
 extern ArtBank g_art;
@@ -150,14 +157,20 @@ typedef enum {
     SFX_SHIELD_BREAK, SFX_GAME_OVER, SFX_SLAM, SFX_FEVER, SFX_COUNT
 } SfxId;
 
+
 void audio_init(HINSTANCE inst);
 void audio_shutdown(void);
 void audio_play(SfxId id);
 void audio_stop_all(void);
 void audio_set_enabled(bool on);
+void audio_set_sfx_volume(int percent);       /* 0..100 */
+void audio_set_music_volume(int percent);     /* 0..100 */
+void audio_music_enable(bool on);             /* the player's music on/off setting */
+void audio_music_active(bool on);             /* pause/resume without losing the position */
 
 /* ---------------------------------------------------------------- persistence + daily */
-enum { UPG_MAGNET, UPG_SHIELD, UPG_FEVER, UPG_COUNT };
+enum { UPG_COURT, UPG_MAGNET, UPG_SHIELD, UPG_FEVER, UPG_COUNT };
+#define UPG_MAX_LEVELS 4
 enum { MISSION_COINS, MISSION_STOMPS, MISSION_SCORE };
 enum { MILESTONE_COUNT = 6, MISSION_COUNT = 3 };
 
@@ -167,12 +180,23 @@ typedef struct {
     char label[32];
 } Mission;
 
+/* rebindable actions: two keyboard and two gamepad slots each */
+typedef enum { ACT_JUMP, ACT_SLAM, ACT_PAUSE, ACT_COUNT } InputAction;
+#define BIND_SLOTS 2
+
 typedef struct {
     /* settings / records */
     int best_score;
     int skin;
     bool sfx;
+    int sfx_volume;         /* percent, 0..100 in steps of 5 */
+    bool music_on;
+    int music_volume;       /* percent, 0..100 in steps of 5 */
     bool winter;
+    bool princess_owned;    /* princess mode bought */
+    bool princess_mode;     /* false = classic runner */
+    u8 keys[ACT_COUNT][BIND_SLOTS];   /* virtual-key codes, 0 = empty */
+    u8 pads[ACT_COUNT][BIND_SLOTS];   /* PadButton ids, 0 = empty */
     /* daily system */
     int bank;
     u32 skins_unlocked;     /* bit per skin; bit 0 always set */
@@ -184,8 +208,10 @@ typedef struct {
 
 extern SaveData g_save;
 
-typedef struct { const char *name, *desc; int costs[3]; } UpgradeSpec;
+typedef struct { const char *name, *desc; int levels; int costs[UPG_MAX_LEVELS]; } UpgradeSpec;
 extern const UpgradeSpec g_upgrades[UPG_COUNT];
+extern const char *const g_court_names[UPG_MAX_LEVELS + 1];
+extern const char *const g_court_hints[UPG_MAX_LEVELS + 1];
 extern const char *const g_milestone_labels[MILESTONE_COUNT];
 
 void save_load(void);
@@ -199,13 +225,16 @@ float daily_magnet_duration(void);
 float daily_fever_duration(void);
 bool daily_start_with_shield(void);
 float daily_shield_invuln(void);
+int daily_court_level(void);
+#define PRINCESS_COST 5000
+bool daily_buy_princess(void);   /* spends PRINCESS_COST coins; false if not affordable */
 /* returns bonus coins; writes indexes of newly reached milestones */
 int daily_record_run(int coins, int stomps, int score, int max_combo, int *new_ms, int *new_ms_count);
 
 /* ---------------------------------------------------------------- game */
 typedef enum { GS_START, GS_PLAYING, GS_PAUSED, GS_GAMEOVER } GameState;
 typedef enum { SKY_DAY, SKY_SUNSET, SKY_NIGHT } SkyPhase;
-typedef enum { PANEL_NONE, PANEL_MISSIONS, PANEL_UPGRADES, PANEL_STATS, PANEL_SHOP } Panel;
+typedef enum { PANEL_NONE, PANEL_OPTIONS, PANEL_CONTROLS, PANEL_MISSIONS, PANEL_UPGRADES, PANEL_STATS, PANEL_SHOP } Panel;
 
 typedef struct {
     GameState state;
@@ -236,24 +265,70 @@ void game_start(void);
 void game_pause(void);
 void game_resume(void);
 void game_to_menu(void);
-void game_jump(void);
-void game_fast_fall(void);
+void game_bank_and_menu(void);
+void game_jump(void);                 /* jump, then double and triple jump in the air */
+void game_fast_fall(void);            /* slam down */
 void game_toggle_sfx(void);
+void game_set_sfx_volume(int percent, bool commit);
+void game_toggle_music(void);
+void game_set_music_volume(int percent, bool commit);
 void game_toggle_winter(void);
+void game_toggle_mode(void);           /* buy / switch classic <-> princess */
 void game_select_skin(int i);
 SkyPhase game_sky_phase(void);
+/* Starlight twinkles; (fx, fy, side) in framebuffer pixels, unit = fb px per sprite px */
+void draw_starlight(float fx, float fy, float side, float unit, float time);
+
+/* ---------------------------------------------------------------- input (input.c) */
+/* Gamepad buttons in one id space: XInput pads by name, other joysticks (winmm) map their
+   first ten buttons onto A..R3, the hat onto the d-pad and the Y axis onto the stick. */
+typedef enum {
+    PAD_NONE, PAD_A, PAD_B, PAD_X, PAD_Y, PAD_LB, PAD_RB, PAD_BACK, PAD_START, PAD_L3, PAD_R3,
+    PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_LT, PAD_RT, PAD_LS_UP, PAD_LS_DOWN,
+    PAD_BTN11, PAD_BTN16 = PAD_BTN11 + 5, PAD_LS_LEFT, PAD_LS_RIGHT, PAD_COUNT
+} PadButton;
+
+void input_defaults(void);                            /* writes the default bindings into g_save */
+bool input_key_allowed(int vk);                       /* false for keys that cannot be bound */
+void input_sanitize(void);                            /* drops invalid / duplicate bindings */
+int  input_action_for_key(int vk);                    /* ACT_* or -1 */
+void input_key_name(int vk, char *out, size_t n);
+const char *input_pad_name(int id);
+/* gamepad polling, once per frame: returns a mask of PadButtons that went down */
+u32  input_poll_pads(void);
+bool input_pad_connected(void);
+u32  input_pads_held(void);                            /* PadButtons currently down */
+bool input_last_was_pad(void);                         /* the last game input came from a gamepad */
+void input_used_keyboard(void);
+/* rebinding: slot 0..1 keyboard, 2..3 gamepad */
+void input_begin_capture(int action, int slot);
+void input_cancel_capture(void);
+bool input_capturing(int *action, int *slot);
+bool input_capture_key(int vk);                        /* true if the key was consumed */
+bool input_capture_pad(u32 pressed);                   /* true if a button was consumed */
+void input_reset_bindings(void);
 
 /* ---------------------------------------------------------------- ui */
 typedef enum {
-    UI_NONE, UI_PLAY, UI_GITHUB, UI_KOFI, UI_SFX, UI_P_MISSIONS, UI_P_UPGRADES, UI_P_STATS,
-    UI_P_SHOP, UI_BACK, UI_UPG0, UI_UPG1, UI_UPG2, UI_SKIN0, UI_SKIN_LAST = UI_SKIN0 + SKIN_COUNT - 1,
-    UI_WINTER, UI_PAUSE, UI_RESUME, UI_RESTART, UI_MENU
+    UI_NONE, UI_PLAY, UI_GITHUB, UI_MUSIC, UI_P_OPTIONS, UI_SFX, UI_SLIDER, UI_MSLIDER, UI_P_MISSIONS,
+    UI_P_UPGRADES, UI_P_STATS, UI_P_SHOP, UI_BACK, UI_UPG0, UI_UPG_LAST = UI_UPG0 + UPG_COUNT - 1,
+    UI_SKIN0, UI_SKIN_LAST = UI_SKIN0 + SKIN_COUNT - 1,
+    UI_WINTER, UI_MODE, UI_PAUSE, UI_RESUME, UI_RESTART, UI_MENU, UI_BANK_MENU,
+    UI_P_CONTROLS, UI_BIND_DEFAULTS, UI_BIND0, UI_BIND_LAST = UI_BIND0 + ACT_COUNT * 2 * BIND_SLOTS - 1
 } UiAction;
 
 void ui_render(void);
 UiAction ui_hit(int x, int y);
 void ui_set_mouse(int x, int y);
 void ui_activate(UiAction a);
+/* volume slider drag: press on UI_SLIDER, then move, then release */
+void ui_slider_grab(UiAction slider);    /* UI_SLIDER (effects) or UI_MSLIDER (music) */
+void ui_slider_drag(int x, bool release);
+void ui_slider_commit(void);             /* drag ended without a release point */
+/* gamepad menu navigation: a focus highlight moved between the clickable items */
+typedef enum { NAV_UP, NAV_DOWN, NAV_LEFT, NAV_RIGHT } NavDir;
+void ui_nav(NavDir d);                   /* moves the focus, or changes a focused slider */
+void ui_nav_press(void);                 /* activates the focused item */
 
 /* ---------------------------------------------------------------- platform */
 void platform_open_url(const wchar_t *url);

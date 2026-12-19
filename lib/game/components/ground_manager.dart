@@ -162,7 +162,7 @@ class GroundManager extends Component with HasGameReference<RunnyGame> {
 
   ChunkType spawnNextChunk() {
     final chunk = _pickNextChunk();
-    final speedScale = (game.scrollSpeed / RunnyGame.baseSpeed).clamp(1.0, 1.9);
+    final speedScale = (game.scrollSpeed / RunnyGame.baseSpeed).clamp(1.0, RunnyGame.levelSpeedCap);
     var cursor = _rightmostEdge();
     final chunkStart = cursor;
     // A little breathing room of varying length between encounters.

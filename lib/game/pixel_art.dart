@@ -65,11 +65,36 @@ class HeroSkin {
     required this.accent,
     required this.shoe,
     this.cost = 0,
+    this.classic = false,
   });
 
+  /// The 16x16 runner of classic mode instead of the princess.
+  final bool classic;
+
   // Keep the original save key so existing wardrobe purchases carry over.
-  bool get sparkles => id == 'shadow';
-  List<String> get rows => sparkles ? starlightRows : heroPreviewRows;
+  bool get sparkles => id == 'shadow' && !classic;
+  List<String> get rows => classic
+      ? _classicRun0
+      : sparkles
+      ? starlightRows
+      : heroPreviewRows;
+
+  /// The same outfit for the classic runner. The last one is SHADOW there, as before
+  /// princess mode existed.
+  HeroSkin asClassic() {
+    final s = id == 'shadow' ? classicShadow : this;
+    return HeroSkin(
+      id: id,
+      name: s.name,
+      body: s.body,
+      highlight: s.highlight,
+      shadow: s.shadow,
+      accent: s.accent,
+      shoe: s.shoe,
+      cost: cost,
+      classic: true,
+    );
+  }
 
   Map<String, Color> toPalette() => {
         'K': GamePalette.black,
@@ -100,6 +125,17 @@ class HeroSkin {
         },
       };
 }
+
+const classicShadow = HeroSkin(
+  id: 'shadow',
+  name: 'SHADOW',
+  body: Color(0xFF383C58),
+  highlight: Color(0xFF7078A0),
+  shadow: Color(0xFF181828),
+  accent: Color(0xFFFF3040),
+  shoe: Color(0xFFFFF040),
+  classic: true,
+);
 
 const heroSkins = <HeroSkin>[
   HeroSkin(
@@ -296,6 +332,17 @@ class PixelArtBank {
 
   Future<void> loadHeroSkin(HeroSkin skin) async {
     final palette = skin.toPalette();
+    if (skin.classic) {
+      heroRun = await Future.wait([
+        for (final rows in [_classicRun0, _classicRun1, _classicRun2, _classicRun3])
+          bakePixelSprite(rows, palette),
+      ]);
+      heroFlip = await Future.wait([
+        for (final rows in [_classicFlip0, _classicFlip1, _classicFlip2, _classicFlip3])
+          bakePixelSprite(rows, palette),
+      ]);
+      return;
+    }
     final idle = await bakePixelSprite(skin.rows, palette);
     final stride = await bakePixelSprite([
       ...skin.rows.take(31),
@@ -305,6 +352,159 @@ class PixelArtBank {
     heroFlip = [idle];
   }
 }
+
+// The classic 16x16 runner (Runny before 1.2.0).
+const _classicRun0 = [
+  '.....KKKKKK.....',
+  '....KLLLLLLK....',
+  '...KLLBBBBBBK...',
+  '..KAAAAAAAAAAK..',
+  'KKAAKBBBBBBBBK..',
+  '.KK.KBBBBWWKWWK.',
+  '....KBBBBWKWKWK.',
+  '....KBBBBWWKWWK.',
+  '....KBBBBBBBBBK.',
+  '...KDBBBBBBBBDK.',
+  '...KDBBBBBBBBDK.',
+  '....KDDDDDDDDK..',
+  '....KBBK..KBBK..',
+  '...KSSK....KSSK.',
+  '..KWWWK....KWWWK',
+  '..KKKKK....KKKKK',
+];
+
+const _classicRun1 = [
+  '................',
+  '.....KKKKKK.....',
+  '....KLLLLLLK....',
+  '...KLLBBBBBBK...',
+  '.KKAAAAAAAAAAK..',
+  'KAA.KBBBBBBBBK..',
+  '....KBBBBWWKWWK.',
+  '....KBBBBWKWKWK.',
+  '....KBBBBWWKWWK.',
+  '....KBBBBBBBBBK.',
+  '...KDBBBBBBBBDK.',
+  '...KDBBBBBBBBDK.',
+  '....KDDDDDDDDK..',
+  '.....KBBKKBBK...',
+  '....KSSKKSSK....',
+  '....KKKKKKKK....',
+];
+
+const _classicRun2 = [
+  '.....KKKKKK.....',
+  '....KLLLLLLK....',
+  '...KLLBBBBBBK...',
+  '..KAAAAAAAAAAK..',
+  'KKAAKBBBBBBBBK..',
+  '.KK.KBBBBWWKWWK.',
+  '....KBBBBWKWKWK.',
+  '....KBBBBWWKWWK.',
+  '....KBBBBBBBBBK.',
+  '...KDBBBBBBBBDK.',
+  '...KDBBBBBBBBDK.',
+  '....KDDDDDDDDK..',
+  '.....KBKKBBK....',
+  '....KSSK.KSSK...',
+  '...KWWWK.KWWWK..',
+  '...KKKKK.KKKKK..',
+];
+
+const _classicRun3 = [
+  '................',
+  '.....KKKKKK.....',
+  '....KLLLLLLK....',
+  '...KLLBBBBBBK...',
+  'KK.AAAAAAAAAAK..',
+  '.KK.KBBBBBBBBK..',
+  '....KBBBBWWKWWK.',
+  '....KBBBBWKWKWK.',
+  '....KBBBBWWKWWK.',
+  '....KBBBBBBBBBK.',
+  '...KDBBBBBBBBDK.',
+  '...KDBBBBBBBBDK.',
+  '....KDDDDDDDDK..',
+  '.....KBBK.......',
+  '....KSSWK.......',
+  '....KKKKK.......',
+];
+
+const _classicFlip0 = [
+  '................',
+  '....KKKKKKKK....',
+  '...KLLLLBBBBK...',
+  '..KLBBBBWWKWWK..',
+  '..KBBBBBWKWKWK..',
+  '..KAAAAAAAAAAK..',
+  'KKAAKBBBBBBBBK..',
+  '..KDBBBBBBBBDK..',
+  '...KDDDDDDDDK...',
+  '...KSSK..KSSK...',
+  '...KKK....KKK...',
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+];
+
+const _classicFlip1 = [
+  '................',
+  '.....KKKKKK.....',
+  '....KDDAAALK....',
+  '...KDDAAABLLK...',
+  '..KSSKBBBBLLK...',
+  '..KSSKBBWWBBK...',
+  '...KKKBBWKWBK...',
+  '....KDBBWWBBK...',
+  '....KDBBBBBBK...',
+  '.....KDDDDDK....',
+  '......KAAK......',
+  '.......KK.......',
+  '................',
+  '................',
+  '................',
+  '................',
+];
+
+const _classicFlip2 = [
+  '................',
+  '....KKKKKKKK....',
+  '...KSSK..KSSK...',
+  '..KDDDDDDDDDDK..',
+  '..KBBBBBBBBBBK..',
+  '..KAAAAAAAAAAK..',
+  '..KWWKWWBBBBKAAK',
+  '..KWKWKWBBBBK.KK',
+  '..KBBBBLLLLLK...',
+  '...KKKKKKKKK....',
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+];
+
+const _classicFlip3 = [
+  '................',
+  '......KAAK......',
+  '.....KDDDDDK....',
+  '....KBBBBBBK....',
+  '...KBBWWBBKSSK..',
+  '...KBWKWWBKSSK..',
+  '...KLLBBWWK.KK..',
+  '...KLLBBAAK.....',
+  '....KDDAAAK.....',
+  '.....KKKKKK.....',
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+];
 
 const heroPreviewRows = [
   '..................G.............',

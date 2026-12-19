@@ -4,6 +4,7 @@
  * outside the buffer regardless of the coordinates it passes.
  */
 #include "runny.h"
+#include <math.h>
 
 static u32 s_pixels[FB_W_MAX * FB_H];
 Framebuffer g_fb;
@@ -139,6 +140,35 @@ void fb_blit(const Sprite *s, int dx, int dy, int dw, int dh, u32 tint, int tint
     }
 }
 
+/* Rotated + scaled blit around the destination centre (cx, cy), inverse-mapped per pixel. */
+void fb_blit_rot(const Sprite *s, float cx, float cy, float dw, float dh, float angle)
+{
+    if (!s || !s->px || s->w <= 0 || s->h <= 0 || !(dw >= 1.0f) || !(dh >= 1.0f)) return;
+    if (dw > 2.0f * FB_H || dh > 2.0f * FB_H || !(cx > -1e6f && cx < 1e6f && cy > -1e6f && cy < 1e6f)) return;
+    float c = cosf(angle), sn = sinf(angle);
+    float hw = dw * 0.5f, hh = dh * 0.5f;
+    float ex = fabsf(c) * hw + fabsf(sn) * hh, ey = fabsf(sn) * hw + fabsf(c) * hh;
+    int x0 = (int)floorf(cx - ex), x1 = (int)ceilf(cx + ex);
+    int y0 = (int)floorf(cy - ey), y1 = (int)ceilf(cy + ey);
+    int x = x0, y = y0, w = x1 - x0, h = y1 - y0;
+    if (!clip_rect(&x, &y, &w, &h)) return;
+    float sxs = (float)s->w / dw, sys = (float)s->h / dh;
+    for (int j = 0; j < h; j++) {
+        float py = (float)(y + j) + 0.5f - cy;
+        u32 *dst = g_fb.px + (size_t)(y + j) * g_fb.w + x;
+        for (int i = 0; i < w; i++) {
+            float px = (float)(x + i) + 0.5f - cx;
+            float u = (px * c + py * sn + hw) * sxs;    /* rotate back by -angle */
+            float v = (-px * sn + py * c + hh) * sys;
+            if (u < 0 || v < 0) continue;
+            int iu = (int)u, iv = (int)v;
+            if (iu >= s->w || iv >= s->h) continue;
+            u32 p = s->px[(size_t)iv * s->w + iu];
+            if (p >> 24) dst[i] = p & 0x00FFFFFFu;
+        }
+    }
+}
+
 /* ---------------------------------------------------------------- font */
 
 typedef struct { char ch; const char *rows[7]; } GlyphDef;
@@ -147,6 +177,8 @@ static const GlyphDef k_glyphs[] = {
     {' ', {".....", ".....", ".....", ".....", ".....", ".....", "....."}},
     {'!', {"..#..", "..#..", "..#..", "..#..", "..#..", ".....", "..#.."}},
     {'"', {".#.#.", ".#.#.", ".....", ".....", ".....", ".....", "....."}},
+    {'%', {"##...", "##..#", "...#.", "..#..", ".#...", "#..##", "...##"}},
+    {'&', {".##..", "#..#.", "#.#..", ".#...", "#.#.#", "#..#.", ".##.#"}},
     {'\'', {"..#..", "..#..", ".....", ".....", ".....", ".....", "....."}},
     {'(', {"...#.", "..#..", ".#...", ".#...", ".#...", "..#..", "...#."}},
     {')', {".#...", "..#..", "...#.", "...#.", "...#.", "..#..", ".#..."}},
@@ -194,17 +226,17 @@ static const GlyphDef k_glyphs[] = {
     {'Y', {"#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.."}},
     {'Z', {"#####", "....#", "...#.", "..#..", ".#...", "#....", "#####"}},
     {'x', {".....", ".....", "#...#", ".#.#.", "..#..", ".#.#.", "#...#"}},
+    {'\xB7', {".....", ".....", ".#...", ".#...", ".....", ".....", "....."}}, /* middle dot */
 };
 
 /* Bold glyph rows: 6 bits wide (glyph OR glyph>>1), indexed by byte value. */
-static u8 s_glyph[128][7];
-static bool s_has_glyph[128];
+static u8 s_glyph[256][7];
+static bool s_has_glyph[256];
 
 void font_init(void)
 {
     for (size_t g = 0; g < COUNT_OF(k_glyphs); g++) {
         u8 c = (u8)k_glyphs[g].ch;
-        if (c >= 128) continue;
         for (int r = 0; r < 7; r++) {
             const char *row = k_glyphs[g].rows[r];
             u8 bits = 0;
@@ -219,7 +251,6 @@ void font_init(void)
 static int glyph_index(char ch)
 {
     u8 c = (u8)ch;
-    if (c >= 128) return '?';
     if (s_has_glyph[c]) return c;
     if (c >= 'a' && c <= 'z' && s_has_glyph[c - 32]) return c - 32;
     return '?';

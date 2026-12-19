@@ -13,9 +13,19 @@
 SaveData g_save;
 
 const UpgradeSpec g_upgrades[UPG_COUNT] = {
-    {"MAGNET BOOST", "+1.5S DURATION / LV", {30, 60, 100}},
-    {"START SHIELD", "SHIELD + LONGER I-FRAMES", {40, 75, 120}},
-    {"FEVER EXTEND", "+1.5S FEVER / LV", {35, 70, 110}},
+    {"ROYAL ESCORT", "RESTORED EVERY RUN", 2, {5, 18}},
+    {"MAGNET BOOST", "+1.5S DURATION / LV", 3, {30, 60, 100}},
+    {"START SHIELD", "SHIELD + LONGER I-FRAMES", 3, {40, 75, 120}},
+    {"FEVER EXTEND", "+1.5S FEVER / LV", 3, {35, 70, 110}},
+};
+
+/* The escort row shows the name/hint of the next level (indexed by the current level). */
+const char *const g_court_names[UPG_MAX_LEVELS + 1] = {
+    "HORSE & CARRIAGE", "ROYAL GUARD", "FULL ROYAL ESCORT", "FULL ROYAL ESCORT", "FULL ROYAL ESCORT",
+};
+const char *const g_court_hints[UPG_MAX_LEVELS + 1] = {
+    "COLLECT COINS WITH YOUR HORSE", "BLOCK HEAD-ON ATTACKS", "HORSE COLLECTS \xB7 GUARD BLOCKS",
+    "HORSE COLLECTS \xB7 GUARD BLOCKS", "HORSE COLLECTS \xB7 GUARD BLOCKS",
 };
 
 const char *const g_milestone_labels[MILESTONE_COUNT] = {
@@ -123,9 +133,29 @@ static void defaults(void)
 {
     memset(&g_save, 0, sizeof g_save);
     g_save.sfx = true;
+    g_save.sfx_volume = 50;
+    g_save.music_on = true;
+    g_save.music_volume = 30;
     g_save.winter = true;
     g_save.skins_unlocked = 1u;
     g_save.best_combo = 1;
+    input_defaults();
+}
+
+/* save keys of the bindings: key_jump1, key_jump2, pad_jump1, ... */
+static const char *const k_act_names[ACT_COUNT] = {"jump", "slam", "pause"};
+
+static bool apply_binding(const char *k, size_t klen, long long n)
+{
+    char name[16];
+    for (int a = 0; a < ACT_COUNT; a++)
+        for (int s = 0; s < BIND_SLOTS; s++) {
+            snprintf(name, sizeof name, "key_%s%d", k_act_names[a], s + 1);
+            if (key_is(k, klen, name)) { g_save.keys[a][s] = (u8)clamp_ll(n, 0, 255); return true; }
+            snprintf(name, sizeof name, "pad_%s%d", k_act_names[a], s + 1);
+            if (key_is(k, klen, name)) { g_save.pads[a][s] = (u8)clamp_ll(n, 0, PAD_COUNT - 1); return true; }
+        }
+    return false;
 }
 
 /* Per-mission values are only meaningful for the day they were saved on. */
@@ -139,12 +169,20 @@ static void apply_kv(const char *k, size_t klen, const char *v, size_t vlen)
     if (key_is(k, klen, "best")) g_save.best_score = clamp_ll(n, 0, MAX_VALUE);
     else if (key_is(k, klen, "skin")) g_save.skin = clamp_ll(n, 0, SKIN_COUNT - 1);
     else if (key_is(k, klen, "sfx")) g_save.sfx = n != 0;
+    else if (key_is(k, klen, "sfx_vol")) g_save.sfx_volume = clamp_ll(n, 0, 100) / 5 * 5;
+    else if (key_is(k, klen, "music")) g_save.music_on = n != 2;   /* 1.2.0 format: 2 = OFF */
+    else if (key_is(k, klen, "music_on")) g_save.music_on = n != 0;
+    else if (key_is(k, klen, "music_vol")) g_save.music_volume = clamp_ll(n, 0, 100) / 5 * 5;
+    else if (key_is(k, klen, "princess")) g_save.princess_owned = n != 0;
+    else if (key_is(k, klen, "mode")) g_save.princess_mode = n != 0;
+    else if (apply_binding(k, klen, n)) return;
     else if (key_is(k, klen, "winter")) g_save.winter = n != 0;
     else if (key_is(k, klen, "bank")) g_save.bank = clamp_ll(n, 0, MAX_VALUE);
     else if (key_is(k, klen, "skins")) g_save.skins_unlocked = ((u32)clamp_ll(n, 0, (1 << SKIN_COUNT) - 1)) | 1u;
-    else if (key_is(k, klen, "upg_magnet")) g_save.upgrades[UPG_MAGNET] = clamp_ll(n, 0, 3);
-    else if (key_is(k, klen, "upg_shield")) g_save.upgrades[UPG_SHIELD] = clamp_ll(n, 0, 3);
-    else if (key_is(k, klen, "upg_fever")) g_save.upgrades[UPG_FEVER] = clamp_ll(n, 0, 3);
+    else if (key_is(k, klen, "upg_court")) g_save.upgrades[UPG_COURT] = clamp_ll(n, 0, g_upgrades[UPG_COURT].levels);
+    else if (key_is(k, klen, "upg_magnet")) g_save.upgrades[UPG_MAGNET] = clamp_ll(n, 0, g_upgrades[UPG_MAGNET].levels);
+    else if (key_is(k, klen, "upg_shield")) g_save.upgrades[UPG_SHIELD] = clamp_ll(n, 0, g_upgrades[UPG_SHIELD].levels);
+    else if (key_is(k, klen, "upg_fever")) g_save.upgrades[UPG_FEVER] = clamp_ll(n, 0, g_upgrades[UPG_FEVER].levels);
     else if (key_is(k, klen, "runs")) g_save.total_runs = clamp_ll(n, 0, MAX_VALUE);
     else if (key_is(k, klen, "stomps")) g_save.total_stomps = clamp_ll(n, 0, MAX_VALUE);
     else if (key_is(k, klen, "coins")) g_save.total_coins = clamp_ll(n, 0, MAX_VALUE);
@@ -194,6 +232,8 @@ void save_load(void)
     }
 
     if (!daily_skin_unlocked(g_save.skin)) g_save.skin = 0;
+    if (!g_save.princess_owned) g_save.princess_mode = false;
+    input_sanitize();
 
     int today = today_key();
     generate_missions(today);
@@ -214,19 +254,30 @@ bool save_write(void)
     if (!s_paths_ok) return false;
     if (!CreateDirectoryW(s_dir, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) return false;
 
-    char buf[1024];
+    char buf[2048];
     int n = snprintf(buf, sizeof buf,
-        "# Runny save file\r\nversion=1\r\nbest=%d\r\nskin=%d\r\nsfx=%d\r\nwinter=%d\r\nbank=%d\r\n"
-        "skins=%u\r\nupg_magnet=%d\r\nupg_shield=%d\r\nupg_fever=%d\r\nruns=%d\r\nstomps=%d\r\n"
+        "# Runny save file\r\nversion=2\r\nbest=%d\r\nskin=%d\r\nsfx=%d\r\nsfx_vol=%d\r\nmusic_on=%d\r\nmusic_vol=%d\r\n"
+        "princess=%d\r\nmode=%d\r\n"
+        "winter=%d\r\nbank=%d\r\nskins=%u\r\nupg_court=%d\r\nupg_magnet=%d\r\nupg_shield=%d\r\n"
+        "upg_fever=%d\r\nruns=%d\r\nstomps=%d\r\n"
         "coins=%d\r\ncombo=%d\r\nday=%d\r\n"
         "m0_prog=%d\r\nm0_rew=%d\r\nm1_prog=%d\r\nm1_rew=%d\r\nm2_prog=%d\r\nm2_rew=%d\r\n",
-        g_save.best_score, g_save.skin, g_save.sfx ? 1 : 0, g_save.winter ? 1 : 0, g_save.bank,
-        (unsigned)g_save.skins_unlocked, g_save.upgrades[0], g_save.upgrades[1], g_save.upgrades[2],
+        g_save.best_score, g_save.skin, g_save.sfx ? 1 : 0, g_save.sfx_volume, g_save.music_on ? 1 : 0, g_save.music_volume,
+        g_save.princess_owned ? 1 : 0, (g_save.princess_owned && g_save.princess_mode) ? 1 : 0,
+        g_save.winter ? 1 : 0, g_save.bank, (unsigned)g_save.skins_unlocked,
+        g_save.upgrades[UPG_COURT], g_save.upgrades[UPG_MAGNET], g_save.upgrades[UPG_SHIELD], g_save.upgrades[UPG_FEVER],
         g_save.total_runs, g_save.total_stomps, g_save.total_coins, g_save.best_combo, g_save.day,
         g_save.missions[0].progress, g_save.missions[0].rewarded ? 1 : 0,
         g_save.missions[1].progress, g_save.missions[1].rewarded ? 1 : 0,
         g_save.missions[2].progress, g_save.missions[2].rewarded ? 1 : 0);
     if (n <= 0 || (size_t)n >= sizeof buf) return false;
+    for (int a = 0; a < ACT_COUNT; a++)
+        for (int s = 0; s < BIND_SLOTS; s++) {
+            int m = snprintf(buf + n, sizeof buf - (size_t)n, "key_%s%d=%d\r\npad_%s%d=%d\r\n", k_act_names[a], s + 1,
+                             g_save.keys[a][s], k_act_names[a], s + 1, g_save.pads[a][s]);
+            if (m <= 0 || (size_t)m >= sizeof buf - (size_t)n) return false;
+            n += m;
+        }
 
     HANDLE f = CreateFileW(s_tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE) return false;
@@ -275,11 +326,21 @@ bool daily_unlock_skin(int i)
     return true;
 }
 
+bool daily_buy_princess(void)
+{
+    if (g_save.princess_owned) return true;
+    if (g_save.bank < PRINCESS_COST) return false;
+    g_save.bank -= PRINCESS_COST;
+    g_save.princess_owned = true;
+    save_write();
+    return true;
+}
+
 bool daily_buy_upgrade(int i)
 {
     if (i < 0 || i >= UPG_COUNT) return false;
     int lv = g_save.upgrades[i];
-    if (lv >= 3) return false;
+    if (lv < 0 || lv >= g_upgrades[i].levels) return false;
     int cost = g_upgrades[i].costs[lv];
     if (g_save.bank < cost) return false;
     g_save.bank -= cost;
@@ -291,6 +352,7 @@ bool daily_buy_upgrade(int i)
 float daily_magnet_duration(void) { return 6.0f + (float)g_save.upgrades[UPG_MAGNET] * 1.5f; }
 float daily_fever_duration(void) { return 5.0f + (float)g_save.upgrades[UPG_FEVER] * 1.5f; }
 bool daily_start_with_shield(void) { return g_save.upgrades[UPG_SHIELD] >= 1; }
+int daily_court_level(void) { return clampi(g_save.upgrades[UPG_COURT], 0, g_upgrades[UPG_COURT].levels); }
 float daily_shield_invuln(void)
 {
     int lv = g_save.upgrades[UPG_SHIELD] - 1;

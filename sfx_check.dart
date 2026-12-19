@@ -24,14 +24,18 @@ void main() async {
   );
   b.addPostFrameCallback((_) async {
     try {
-      late Slider slider;
+      final sliders = <Slider>[];
       void find(Element el) {
-        if (el.widget is Slider) slider = el.widget as Slider;
+        if (el.widget is Slider) sliders.add(el.widget as Slider);
         el.visitChildren(find);
       }
 
       key.currentContext!.visitChildElements(find);
-      if (slider.value != .30) throw 'default volume';
+      // Music first, then sound effects.
+      if (sliders.length != 2) throw 'sliders';
+      if (sliders[0].value != .30) throw 'default music volume';
+      final slider = sliders[1];
+      if (slider.value != .50) throw 'default volume';
       slider.onChanged!(.65);
       slider.onChangeEnd!(.65);
       await Future<void>.delayed(const Duration(milliseconds: 100));

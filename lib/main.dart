@@ -15,18 +15,31 @@ void main() {
   runApp(const RunnyApp());
 }
 
-class RunnyApp extends StatelessWidget {
+class RunnyApp extends StatefulWidget {
   const RunnyApp({super.key});
+
+  @override
+  State<RunnyApp> createState() => _RunnyAppState();
+}
+
+class _RunnyAppState extends State<RunnyApp> {
+  final _game = RunnyGame();
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Runny',
       debugShowCheckedModeBanner: false,
+      // Gamepads drive the menus: A presses the focused button, the d-pad moves.
+      shortcuts: {
+        ...WidgetsApp.defaultShortcuts,
+        const SingleActivator(LogicalKeyboardKey.gameButtonA): const ActivateIntent(),
+      },
       home: Scaffold(
         backgroundColor: Colors.black,
-        body: GameWidget<RunnyGame>.controlled(
-          gameFactory: RunnyGame.new,
+        body: GameWidget<RunnyGame>(
+          game: _game,
+          focusNode: _game.focusNode,
           overlayBuilderMap: {
             'start': (_, game) => StartOverlay(game: game),
             'hud': (_, game) => HudOverlay(game: game),

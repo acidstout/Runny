@@ -3,21 +3,10 @@
 1 ICON "runny.ico"
 1 RT_MANIFEST "runny.manifest"
 
-// Sound effects, decoded at startup (ids must match SfxId order in runny.h)
-101 RCDATA "..\\..\\assets\\audio\\coin.wav"
-102 RCDATA "..\\..\\assets\\audio\\jump.wav"
-103 RCDATA "..\\..\\assets\\audio\\double_jump.wav"
-104 RCDATA "..\\..\\assets\\audio\\stomp.wav"
-105 RCDATA "..\\..\\assets\\audio\\spring.wav"
-106 RCDATA "..\\..\\assets\\audio\\powerup.wav"
-107 RCDATA "..\\..\\assets\\audio\\shield_break.wav"
-108 RCDATA "..\\..\\assets\\audio\\game_over.wav"
-109 RCDATA "..\\..\\assets\\audio\\slam.wav"
-110 RCDATA "..\\..\\assets\\audio\\fever.wav"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 1,0,1,0
-PRODUCTVERSION 1,0,1,0
+FILEVERSION 1,2,0,0
+PRODUCTVERSION 1,2,0,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS VOS_NT_WINDOWS32
@@ -29,12 +18,12 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "FileDescription", "Runny - Pixel Endless Runner"
-            VALUE "FileVersion", "1.0.1"
+            VALUE "FileVersion", "1.2.0"
             VALUE "InternalName", "Runny"
             VALUE "LegalCopyright", "GPL-3.0. Original game by sidhant947; Win32 port."
             VALUE "OriginalFilename", "Runny.exe"
             VALUE "ProductName", "Runny"
-            VALUE "ProductVersion", "1.0.1"
+            VALUE "ProductVersion", "1.2.0"
         END
     END
     BLOCK "VarFileInfo"

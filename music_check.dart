@@ -57,18 +57,22 @@ void main() async {
     await music.sync(true);
     if (!p.playing ||
         p.loopMode != ReleaseMode.loop ||
-        p.tracks.single != 'carriage.ogg')
-      throw 'fun';
+        p.tracks.single != 'pocket_parade.ogg')
+      throw 'play';
     await music.sync(false);
     if (p.playing) throw 'pause';
     await music.sync(true);
     if (!p.playing || p.tracks.length != 1) throw 'resume';
-    music.choice.value = MusicChoice.soft;
-    await music.sync(true);
-    if (!p.playing || p.tracks.last != 'stardust.ogg') throw 'soft';
-    music.choice.value = MusicChoice.off;
+    music.enabled.value = false;
     await music.sync(true);
     if (p.playing) throw 'off';
+    music.enabled.value = true;
+    music.volume.value = 0;
+    await music.sync(true);
+    if (p.playing) throw 'silent';
+    music.volume.value = GameMusic.defaultVolume;
+    await music.sync(true);
+    if (!p.playing || p.tracks.length != 1) throw 'on again';
     await music.close();
     if (!p.closed) throw 'dispose';
     print('PASS music controls');

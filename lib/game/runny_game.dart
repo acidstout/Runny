@@ -14,6 +14,7 @@ import 'components/ground_manager.dart';
 import 'components/parallax_bg.dart';
 import 'components/player.dart';
 import 'daily_system.dart';
+import 'input_bindings.dart';
 import 'pixel_art.dart';
 import 'music.dart';
 
@@ -24,11 +25,18 @@ class RunnyGame extends FlameGame
   static const double worldHeight = 270;
   static const double groundY = 216;
   static const double baseSpeed = 190;
-  static const double maxSpeed = 410;
+  /// Each level (sky change, every 25 s) runs 15% faster, up to level 11.
+  static const double levelSpeedStep = 1.15;
+  static const double levelSpeedCap = 4.05;
+  static const double dashTime = 6.0;
+  static const double dashSpeedFactor = 1.45;
   static const String _bestScoreKey = 'runny_best_score';
   static const String _skinIndexKey = 'runny_skin_index';
   static const _sfxVolumeKey = 'runny_sfx_volume';
-  static const defaultSfxVolume = 0.30;
+  static const defaultSfxVolume = 0.50;
+  static const _musicVolumeKey = 'runny_music_volume';
+  static const _musicEnabledKey = 'runny_music_enabled';
+  static const _princessModeKey = 'runny_princess_mode';
   static const String _sfxEnabledKey = 'runny_sfx_enabled';
   static const String _winterThemeKey = 'runny_winter_theme';
 
@@ -53,6 +61,13 @@ class RunnyGame extends FlameGame
   final sfxVolume = ValueNotifier<double>(defaultSfxVolume);
   final ValueNotifier<bool> sfxEnabledNotifier = ValueNotifier<bool>(true);
   final ValueNotifier<bool> winterThemeNotifier = ValueNotifier<bool>(true);
+  /// Classic mode (the runner) or princess mode (carriage, horse, guard).
+  final princessMode = ValueNotifier<bool>(false);
+  final input = InputBindings();
+  /// The game's own keyboard focus; menus hand it back when a run starts.
+  final focusNode = FocusNode(debugLabel: 'game');
+  /// Set by the start menu while one of its panels is open.
+  bool menuPanelOpen = false;
 
   GameState state = GameState.start;
   double scrollSpeed = baseSpeed;
@@ -63,6 +78,7 @@ class RunnyGame extends FlameGame
 
   double _distanceScore = 0;
   double _runTime = 0;
+  double _cruise = baseSpeed;
   double _shakeTime = 0;
   double _shakeIntensity = 0;
   double _hitStopTimer = 0;
@@ -90,13 +106,26 @@ class RunnyGame extends FlameGame
     _syncMusic();
   }
 
-  Future<void> cycleMusic() async {
-    final choices = MusicChoice.values;
-    music.choice.value = choices[(music.choice.value.index + 1) % choices.length];
+  Future<void> toggleMusic() async {
+    music.enabled.value = !music.enabled.value;
     _syncMusic();
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('runny_music', music.choice.value.name);
+      await prefs.setBool(_musicEnabledKey, music.enabled.value);
+    } catch (_) {}
+  }
+
+  void setMusicVolume(double value) {
+    music.volume.value = value.clamp(0.0, 1.0);
+    music.applyVolume();
+    _syncMusic();
+  }
+
+  Future<void> saveMusicVolume(double value) async {
+    setMusicVolume(value);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_musicVolumeKey, music.volume.value);
     } catch (_) {}
   }
 
@@ -110,12 +139,42 @@ class RunnyGame extends FlameGame
 
   bool get isFever => _feverTimer > 0;
 
-  HeroSkin get currentSkin => heroSkins[skinIndexNotifier.value % heroSkins.length];
+  HeroSkin skinAt(int i) {
+    final skin = heroSkins[i % heroSkins.length];
+    return princessMode.value ? skin : skin.asClassic();
+  }
+
+  HeroSkin get currentSkin => skinAt(skinIndexNotifier.value);
+
+  bool get princessOwned => daily.isSkinUnlocked(princessId);
+
+  /// Buys princess mode once (and switches to it), or toggles the mode once owned.
+  Future<bool> togglePrincessMode() async {
+    final buying = !princessOwned;
+    if (buying) {
+      if (!await daily.unlockSkin(princessId, princessCost)) return false;
+      playSfx('powerup.wav');
+    }
+    princessMode.value = buying || !princessMode.value;
+    await art.loadHeroSkin(currentSkin);
+    player.restoreEscort();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_princessModeKey, princessMode.value);
+    } catch (_) {}
+    return true;
+  }
+
+  /// Level 1 for the first 25 s, then one more per sky change.
+  int get level => 1 + _runTime ~/ 25;
 
   SkyPhase get skyPhase {
     final cycle = (_runTime ~/ 25) % 3;
     return SkyPhase.values[cycle];
   }
+
+  double get levelSpeed =>
+      baseSpeed * min(pow(levelSpeedStep, level - 1).toDouble(), levelSpeedCap);
 
   @override
   void onGameResize(Vector2 size) {
@@ -147,6 +206,9 @@ class RunnyGame extends FlameGame
   Future<void> onLoad() async {
     await _loadPrefs();
     await daily.load();
+    await input.load();
+    HardwareKeyboard.instance.addHandler(input.observe);
+    if (!princessOwned) princessMode.value = false;
     if (!daily.isSkinUnlocked(currentSkin.id)) {
       skinIndexNotifier.value = 0;
     }
@@ -263,6 +325,7 @@ class RunnyGame extends FlameGame
   void onRemove() {
     _disposed = true;
     unawaited(music.close());
+    HardwareKeyboard.instance.removeHandler(input.observe);
     _disposeAudioPools();
     super.onRemove();
   }
@@ -292,10 +355,12 @@ class RunnyGame extends FlameGame
       bestScoreNotifier.value = prefs.getInt(_bestScoreKey) ?? 0;
       final savedSkin = prefs.getInt(_skinIndexKey) ?? 0;
       skinIndexNotifier.value = savedSkin.clamp(0, heroSkins.length - 1);
-      final savedMusic = prefs.getString('runny_music');
-      music.choice.value = MusicChoice.values.firstWhere(
-        (track) => track.name == savedMusic, orElse: () => MusicChoice.fun,
-      );
+      // 1.2.0 stored a track choice; "off" carries over as music off.
+      music.enabled.value =
+          prefs.getBool(_musicEnabledKey) ?? prefs.getString('runny_music') != 'off';
+      music.volume.value =
+          (prefs.getDouble(_musicVolumeKey) ?? GameMusic.defaultVolume).clamp(0.0, 1.0);
+      princessMode.value = prefs.getBool(_princessModeKey) ?? false;
       sfxVolume.value = (prefs.getDouble(_sfxVolumeKey) ?? defaultSfxVolume)
           .clamp(0.0, 1.0);
       sfxEnabledNotifier.value = prefs.getBool(_sfxEnabledKey) ?? true;
@@ -312,7 +377,7 @@ class RunnyGame extends FlameGame
 
   Future<void> selectSkin(int index) async {
     final normalized = ((index % heroSkins.length) + heroSkins.length) % heroSkins.length;
-    final skin = heroSkins[normalized];
+    final skin = skinAt(normalized);
     if (!daily.isSkinUnlocked(skin.id)) return;
     skinIndexNotifier.value = normalized;
     await art.loadHeroSkin(skin);
@@ -324,7 +389,7 @@ class RunnyGame extends FlameGame
 
   Future<bool> unlockSkinAt(int index) async {
     final normalized = ((index % heroSkins.length) + heroSkins.length) % heroSkins.length;
-    final skin = heroSkins[normalized];
+    final skin = skinAt(normalized);
     final ok = await daily.unlockSkin(skin.id, skin.cost);
     if (ok) {
       skinIndexNotifier.value = normalized;
@@ -349,6 +414,7 @@ class RunnyGame extends FlameGame
     ground.reset();
     player.reset();
     scrollSpeed = baseSpeed;
+    _cruise = baseSpeed;
     stompsThisRun = 0;
     lastBonusCoins = 0;
     maxComboThisRun = 1;
@@ -378,7 +444,7 @@ class RunnyGame extends FlameGame
 
     state = GameState.playing;
     _syncMusic();
-    player.followHeight(0.5);
+    focusNode.requestFocus();
     overlays.remove('start');
     overlays.remove('pause');
     overlays.remove('gameOver');
@@ -397,6 +463,7 @@ class RunnyGame extends FlameGame
     if (state != GameState.paused) return;
     state = GameState.playing;
     _syncMusic();
+    focusNode.requestFocus();
     overlays.remove('pause');
     overlays.add('hud');
   }
@@ -513,7 +580,7 @@ class RunnyGame extends FlameGame
         ),
       );
     } else {
-      player.dashTimer = 3.0;
+      player.dashTimer = dashTime;
       _showBanner('ROCKET DASH!');
       worldLayer.add(
         FloatingText(
@@ -629,15 +696,18 @@ class RunnyGame extends FlameGame
     final currentPhase = skyPhase;
     if (currentPhase != _lastSkyPhase) {
       _lastSkyPhase = currentPhase;
-      _showBanner(switch (currentPhase) {
+      final sky = switch (currentPhase) {
         SkyPhase.day => 'DAYBREAK!',
         SkyPhase.sunset => 'SUNSET!',
         SkyPhase.night => 'NIGHTFALL!',
-      });
+      };
+      _showBanner('$sky LEVEL $level');
     }
 
-    final baseRunSpeed = baseSpeed + (maxSpeed - baseSpeed) * (1 - exp(-_runTime / 70.0));
-    scrollSpeed = player.dashTimer > 0 ? baseRunSpeed * 1.45 : baseRunSpeed;
+    // Ease into the faster level over about a second.
+    final target = levelSpeed;
+    _cruise = min(target, _cruise + target * 0.15 * dt);
+    scrollSpeed = player.dashTimer > 0 ? _cruise * dashSpeedFactor : _cruise;
     _distanceScore += (scrollSpeed / baseSpeed) * 12 * dt;
     if (_distanceScore >= 1) {
       final whole = _distanceScore.floor();
@@ -646,37 +716,40 @@ class RunnyGame extends FlameGame
     }
   }
 
+  /// Keys that reach the game (no menu button took them). Menus get Enter, the
+  /// gamepad's A and the arrows first through Flutter's focus system.
   @override
   KeyEventResult onKeyEvent(
     KeyEvent event,
     Set<LogicalKeyboardKey> keysPressed,
   ) {
-    if (event is KeyDownEvent) {
-      if (event.logicalKey == LogicalKeyboardKey.escape ||
-          event.logicalKey == LogicalKeyboardKey.keyP) {
-        if (state == GameState.playing) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final back = key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack;
+    final action = input.actionFor(key);
+    switch (state) {
+      case GameState.playing:
+        if (back || action == InputAction.pause) {
           pauseGame();
-          return KeyEventResult.handled;
+        } else if (action == InputAction.jump) {
+          player.requestJump();
+        } else if (action == InputAction.slam) {
+          player.fastFall();
+        } else {
+          return KeyEventResult.ignored;
         }
-        if (state == GameState.paused) {
+        return KeyEventResult.handled;
+      case GameState.paused:
+        if (back || action == InputAction.pause) {
           resumeGame();
           return KeyEventResult.handled;
         }
-      }
-      if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
-          state == GameState.playing) {
-        player.nudge(24);
-        return KeyEventResult.handled;
-      }
-      if (event.logicalKey == LogicalKeyboardKey.space ||
-          event.logicalKey == LogicalKeyboardKey.arrowUp) {
-        if (state == GameState.start || state == GameState.gameOver) {
+      case GameState.start:
+      case GameState.gameOver:
+        if (action == InputAction.jump && !menuPanelOpen) {
           startGame();
-        } else if (state == GameState.playing) {
-          player.nudge(-24);
+          return KeyEventResult.handled;
         }
-        return KeyEventResult.handled;
-      }
     }
     return KeyEventResult.ignored;
   }

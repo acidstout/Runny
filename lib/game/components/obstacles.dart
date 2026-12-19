@@ -163,27 +163,8 @@ class RobotEnemy extends PositionComponent
       return;
     }
     _grazed = true;
-    if (other.dashTimer > 0) {
-      _defeated = true;
-      other.bounce();
-      game.defeatRobot(x + width / 2, y);
-      game.worldLayer.add(
-        PixelBurst(
-          origin: Vector2(x + width / 2, y + height / 2),
-          colors: const [
-            GamePalette.white,
-            GamePalette.steel,
-            GamePalette.steelDark,
-          ],
-          count: 10,
-          gravity: -40,
-          lifeTime: 0.42,
-          speed: 95,
-          particleSize: 6,
-        ),
-      );
-      removeFromParent();
-    }
+    // From above (or while dashing) the hero stomps it; Player.tryStomp scores it.
+    if (other.tryStomp(this)) _defeated = true;
   }
 
   @override
@@ -268,27 +249,8 @@ class DroneEnemy extends PositionComponent
       return;
     }
     _grazed = true;
-    if (other.dashTimer > 0) {
-      _defeated = true;
-      other.bounce();
-      game.defeatRobot(x + width / 2, y, baseBonus: 75);
-      game.worldLayer.add(
-        PixelBurst(
-          origin: Vector2(x + width / 2, y + height / 2),
-          colors: const [
-            GamePalette.white,
-            GamePalette.goldBright,
-            GamePalette.steel,
-          ],
-          count: 10,
-          gravity: -40,
-          lifeTime: 0.42,
-          speed: 105,
-          particleSize: 6,
-        ),
-      );
-      removeFromParent();
-    }
+    // From above (or while dashing) the hero stomps it; Player.tryStomp scores it.
+    if (other.tryStomp(this)) _defeated = true;
   }
 
   @override
@@ -345,27 +307,8 @@ class ChargerEnemy extends PositionComponent
       return;
     }
     _grazed = true;
-    if (other.dashTimer > 0) {
-      _defeated = true;
-      other.bounce();
-      game.defeatRobot(x + width / 2, y, baseBonus: 80);
-      game.worldLayer.add(
-        PixelBurst(
-          origin: Vector2(x + width / 2, y + height / 2),
-          colors: const [
-            GamePalette.accentRed,
-            GamePalette.goldBright,
-            GamePalette.white,
-          ],
-          count: 10,
-          gravity: -40,
-          lifeTime: 0.42,
-          speed: 110,
-          particleSize: 6,
-        ),
-      );
-      removeFromParent();
-    }
+    // From above (or while dashing) the hero stomps it; Player.tryStomp scores it.
+    if (other.tryStomp(this)) _defeated = true;
   }
 
   @override
